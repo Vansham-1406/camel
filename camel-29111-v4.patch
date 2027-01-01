@@ -1,0 +1,1064 @@
+From 0475c328a26f2cd82e7c21acd146b7b929e610a6 Mon Sep 17 00:00:00 2001
+From: Vansham Aggarwal <vanshamaggarwal6@gmail.com>
+Date: Fri, 1 Jan 2027 07:10:56 +0000
+Subject: [PATCH] CAMEL-29111: camel-kafka - pausable EIP with consumersCount
+ greater than 1
+
+The consumer threads shared one KafkaConsumerListener and overwrote
+each other's Kafka consumer, so the listener paused, resumed and
+sought a consumer that another thread polls. The Kafka client refuses
+that, and the records of the poll were skipped and committed.
+
+Each consumer thread now works with its own copy of the listener, with
+the same check, so it only touches its own consumer. With
+consumersCount=1 the supplied listener itself still runs, unless
+another running route already uses the same bean.
+
+Claude Code on behalf of Vansham Aggarwal
+
+Co-authored-by: Claude Code <noreply@anthropic.com>
+---
+ .../apache/camel/catalog/docs/kafka-more.adoc |   8 +-
+ .../camel/catalog/docs/pausable-eip.adoc      |   9 +-
+ .../camel-kafka/src/main/docs/kafka-more.adoc |   8 +-
+ .../camel/component/kafka/KafkaConsumer.java  |  85 ++-
+ .../errorhandler/KafkaConsumerListener.java   |  45 ++
+ ...PausableConsumerMultipleConsumersTest.java | 520 ++++++++++++++++++
+ .../KafkaConsumerListenerTest.java            | 152 +++++
+ .../docs/modules/eips/pages/pausable-eip.adoc |   9 +-
+ .../pages/camel-4x-upgrade-guide-4_25.adoc    |  14 +
+ 9 files changed, 835 insertions(+), 15 deletions(-)
+ create mode 100644 components/camel-kafka/src/test/java/org/apache/camel/component/kafka/KafkaPausableConsumerMultipleConsumersTest.java
+ create mode 100644 components/camel-kafka/src/test/java/org/apache/camel/component/kafka/consumer/errorhandler/KafkaConsumerListenerTest.java
+
+diff --git a/catalog/camel-catalog/src/generated/resources/org/apache/camel/catalog/docs/kafka-more.adoc b/catalog/camel-catalog/src/generated/resources/org/apache/camel/catalog/docs/kafka-more.adoc
+index c9727f839..f7c3ea789 100644
+--- a/catalog/camel-catalog/src/generated/resources/org/apache/camel/catalog/docs/kafka-more.adoc
++++ b/catalog/camel-catalog/src/generated/resources/org/apache/camel/catalog/docs/kafka-more.adoc
+@@ -79,7 +79,7 @@ YAML::
+ 
+ It may not know all headers of your system. Then use the class as an example for your own one.
+ 
+-[summary="pausable with KafkaConsumerListener stops reading while another system is down; consumersCount=1; manual commits; route policy is often better",summary-hash=ed746d9a]
++[summary="pausable with KafkaConsumerListener stops reading while another system is down; a listener copy per consumer thread when consumersCount is greater than 1; manual commits; route policy is often better",summary-hash=c164c022]
+ == [[_pausable_consumers]]Pause While Another System Is Down
+ 
+ A route can stop to read while another system does not work, and stay in its group. The xref:manual::route-policy.adoc[route policies] are the easiest way for this, such as the circuit breaker policy.
+@@ -103,8 +103,10 @@ This holds for the running consumer. With an `offsetRepository`, the offset of a
+ `breakOnFirstError=true`), so a consumer that starts, or gets the partition in a rebalance, before the failed record is
+ processed again continues after it.
+ 
+-NOTE: Use the pausable EIP with `consumersCount=1` (the default). The consumer threads of an endpoint share one
+-`KafkaConsumerListener`, which works with one Kafka consumer at a time.
++The pausable EIP also works with `consumersCount` greater than 1: each consumer thread gets its own copy of the
++listener, with the same check. A route also works with a copy when another running route already uses the same listener
++bean. In both cases, a subclass of `KafkaConsumerListener` must override `newInstance()` to return a new instance of
++its own type, or the route fails to start. Give each route its own listener: a listener holds one check.
+ 
+ Commit the records yourself (`autoCommitEnable=false` and `allowManualCommit=true`). Otherwise, Kafka can count records as read that are not done yet, and they are lost after a pause. The pause is meant for errors that go away, such as a service that is down.
+ 
+diff --git a/catalog/camel-catalog/src/generated/resources/org/apache/camel/catalog/docs/pausable-eip.adoc b/catalog/camel-catalog/src/generated/resources/org/apache/camel/catalog/docs/pausable-eip.adoc
+index 56babc279..a05faa61e 100644
+--- a/catalog/camel-catalog/src/generated/resources/org/apache/camel/catalog/docs/pausable-eip.adoc
++++ b/catalog/camel-catalog/src/generated/resources/org/apache/camel/catalog/docs/pausable-eip.adoc
+@@ -99,7 +99,7 @@ public class ShopIsUp implements Predicate<Object> {
+ 
+ To try it, start Kafka with `camel infra run kafka`, and the route with `+camel run * --dep=camel-kafka+`.
+ 
+-[summary="Table: check false, check true again, a record that fails; the consumer seeks back to the record it did not process; the check runs after every poll",summary-hash=94c9097a]
++[summary="Table: check false, check true again, a record that fails; the consumer seeks back to the record it did not process; the check runs after every poll",summary-hash=393d169a]
+ == How It Works
+ 
+ Camel calls the check each time after it has polled Kafka, so at least every 5 seconds (`pollTimeoutMs`), also while the consumer is
+@@ -125,9 +125,10 @@ WARNING: A record that always fails is tried again for ever, and blocks those af
+ example with xref:manual::exception-clause.adoc[onException] and `handled`, or with a
+ xref:dead-letter-channel.adoc[Dead Letter Channel].
+ 
+-WARNING: Do not use it with `consumersCount` higher than `1`. All the consumers would use the same listener, and records are lost
+-(https://issues.apache.org/jira/browse/CAMEL-29111[CAMEL-29111]). Run more instances of the application instead. Give each route a
+-listener of its own, too.
++NOTE: With `consumersCount` greater than `1`, each consumer thread gets its own copy of the listener, with the same
++check. A route also works with a copy when another running route already uses the same listener bean. In both cases, a
++subclass of `KafkaConsumerListener` must override `newInstance()` to return a new instance of its own type, or the
++route fails to start. Give each route its own listener: a listener holds one check.
+ 
+ [summary="The generated table of options of the Pausable EIP",summary-hash=a2c40cd3]
+ == [[_eip_options]]Options
+diff --git a/components/camel-kafka/src/main/docs/kafka-more.adoc b/components/camel-kafka/src/main/docs/kafka-more.adoc
+index c9727f839..f7c3ea789 100644
+--- a/components/camel-kafka/src/main/docs/kafka-more.adoc
++++ b/components/camel-kafka/src/main/docs/kafka-more.adoc
+@@ -79,7 +79,7 @@ YAML::
+ 
+ It may not know all headers of your system. Then use the class as an example for your own one.
+ 
+-[summary="pausable with KafkaConsumerListener stops reading while another system is down; consumersCount=1; manual commits; route policy is often better",summary-hash=ed746d9a]
++[summary="pausable with KafkaConsumerListener stops reading while another system is down; a listener copy per consumer thread when consumersCount is greater than 1; manual commits; route policy is often better",summary-hash=c164c022]
+ == [[_pausable_consumers]]Pause While Another System Is Down
+ 
+ A route can stop to read while another system does not work, and stay in its group. The xref:manual::route-policy.adoc[route policies] are the easiest way for this, such as the circuit breaker policy.
+@@ -103,8 +103,10 @@ This holds for the running consumer. With an `offsetRepository`, the offset of a
+ `breakOnFirstError=true`), so a consumer that starts, or gets the partition in a rebalance, before the failed record is
+ processed again continues after it.
+ 
+-NOTE: Use the pausable EIP with `consumersCount=1` (the default). The consumer threads of an endpoint share one
+-`KafkaConsumerListener`, which works with one Kafka consumer at a time.
++The pausable EIP also works with `consumersCount` greater than 1: each consumer thread gets its own copy of the
++listener, with the same check. A route also works with a copy when another running route already uses the same listener
++bean. In both cases, a subclass of `KafkaConsumerListener` must override `newInstance()` to return a new instance of
++its own type, or the route fails to start. Give each route its own listener: a listener holds one check.
+ 
+ Commit the records yourself (`autoCommitEnable=false` and `allowManualCommit=true`). Otherwise, Kafka can count records as read that are not done yet, and they are lost after a pause. The pause is meant for errors that go away, such as a service that is down.
+ 
+diff --git a/components/camel-kafka/src/main/java/org/apache/camel/component/kafka/KafkaConsumer.java b/components/camel-kafka/src/main/java/org/apache/camel/component/kafka/KafkaConsumer.java
+index d39c575ba..265daaadd 100644
+--- a/components/camel-kafka/src/main/java/org/apache/camel/component/kafka/KafkaConsumer.java
++++ b/components/camel-kafka/src/main/java/org/apache/camel/component/kafka/KafkaConsumer.java
+@@ -18,6 +18,7 @@ package org.apache.camel.component.kafka;
+ 
+ import java.util.ArrayList;
+ import java.util.Collections;
++import java.util.IdentityHashMap;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Properties;
+@@ -74,6 +75,9 @@ public class KafkaConsumer extends DefaultConsumer
+     private final String defaultGroupId = UUID.randomUUID().toString();
+     private ResumeStrategy resumeStrategy;
+     private KafkaConsumerListener consumerListener;
++    // the supplied listener this route claimed, so that stopping releases that instance even if setConsumerListener
++    // was called again in between
++    private KafkaConsumerListener registeredListener;
+     private boolean asynchronousHandoffTrackingRegistered;
+     // seekTo is not applied again after the first records of a partition have been polled: a later assignment, after
+     // a rebalance or a reconnect, keeps the committed offset (CAMEL-27892). Until that poll, a rebalance that moves
+@@ -218,6 +222,9 @@ public class KafkaConsumer extends DefaultConsumer
+             asynchronousHandoffTrackingRegistered = true;
+         }
+         try {
++            // resolve the listener of every consumer thread before any task starts, so a listener that cannot be
++            // copied fails the startup instead of leaving some threads running (CAMEL-29111)
++            List<KafkaConsumerListener> taskListeners = resolveTaskListeners();
+             for (int i = 0; i < endpoint.getConfiguration().getConsumersCount(); i++) {
+                 Properties props = getProps(i);
+                 if (i == 0) {
+@@ -225,7 +232,7 @@ public class KafkaConsumer extends DefaultConsumer
+                     endpoint.checkSchemaRegistrySerde(props, ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG);
+                 }
+                 KafkaFetchRecords task = new KafkaFetchRecords(
+-                        this, bridge, topic, pattern, Integer.toString(i), props, consumerListener);
++                        this, bridge, topic, pattern, Integer.toString(i), props, taskListeners.get(i));
+ 
+                 // if camel has not been fully started yet then delay starting this consumer to avoid
+                 // process incoming message before camel is fully started
+@@ -234,11 +241,86 @@ public class KafkaConsumer extends DefaultConsumer
+                 tasks.add(task);
+             }
+         } catch (Exception | Error startupFailure) {
++            releaseSuppliedListener();
+             unregisterAsynchronousHandoffTracking();
+             throw startupFailure;
+         }
+     }
+ 
++    /**
++     * The listener that each consumer thread works with. A listener keeps the Kafka consumer of its thread and the
++     * records of its last poll, so one instance must not run on two threads: the threads would overwrite each other's
++     * consumer and pause, resume and seek a consumer that another thread polls, which the Kafka client refuses, and the
++     * records of that poll would be skipped and committed (CAMEL-29111).
++     * <p>
++     * With {@code consumersCount=1} the supplied instance itself runs, as before, unless another running route already
++     * works with the same bean. Otherwise each thread works with its own {@link KafkaConsumerListener#copy() copy} of
++     * the supplied listener, with the same check. A copy that is not of the type of the supplied listener would
++     * silently drop a subclass and its state, so it fails the startup instead.
++     */
++    private List<KafkaConsumerListener> resolveTaskListeners() {
++        int consumersCount = endpoint.getConfiguration().getConsumersCount();
++        List<KafkaConsumerListener> taskListeners = new ArrayList<>(consumersCount);
++        if (consumerListener == null) {
++            for (int i = 0; i < consumersCount; i++) {
++                taskListeners.add(null);
++            }
++            return taskListeners;
++        }
++        // a route claims the supplied bean before consumersCount is looked at, so that a bean shared with another
++        // running route is warned about in every combination of consumersCount, not only between routes with one
++        // consumer thread each: the bean holds one check, set by the route that was created last, so the routes may
++        // not run with their own check
++        boolean claimed = consumerListener.claimInUse();
++        if (claimed) {
++            registeredListener = consumerListener;
++        } else {
++            LOG.warn("The KafkaConsumerListener bean is shared with another route and holds one check; give each route"
++                     + " its own listener");
++        }
++        if (consumersCount == 1) {
++            taskListeners.add(claimed
++                    ? consumerListener
++                    : copyOfSuppliedListener(
++                            "the same KafkaConsumerListener bean is already used by another running route"));
++            return taskListeners;
++        }
++        Set<KafkaConsumerListener> copies = Collections.newSetFromMap(new IdentityHashMap<>());
++        for (int i = 0; i < consumersCount; i++) {
++            KafkaConsumerListener copy = copyOfSuppliedListener("consumersCount=" + consumersCount);
++            if (!copies.add(copy)) {
++                throw new IllegalStateException(
++                        "KafkaConsumerListener.copy() of " + consumerListener.getClass().getName()
++                                                + " returned the same instance for more than one consumer thread: each"
++                                                + " consumer thread needs its own listener instance, so override"
++                                                + " newInstance() to return a new instance on every call");
++            }
++            taskListeners.add(copy);
++        }
++        return taskListeners;
++    }
++
++    private KafkaConsumerListener copyOfSuppliedListener(String reason) {
++        KafkaConsumerListener copy = consumerListener.copy();
++        if (copy == null || copy == consumerListener || copy.getClass() != consumerListener.getClass()) {
++            throw new IllegalStateException(
++                    "The KafkaConsumerListener " + consumerListener.getClass().getName()
++                                            + " cannot be copied for each consumer thread (" + reason + "): copy() returned "
++                                            + (copy == null ? "null"
++                                                    : copy == consumerListener ? "itself" : copy.getClass().getName())
++                                            + ". A subclass must override newInstance() to return a new instance of its"
++                                            + " own type when consumersCount is greater than 1 or the bean is shared");
++        }
++        return copy;
++    }
++
++    private void releaseSuppliedListener() {
++        if (registeredListener != null) {
++            registeredListener.releaseInUse();
++            registeredListener = null;
++        }
++    }
++
+     /**
+      * Validates the source-side prerequisites for transactional read-process-write processing. This must run before the
+      * consumer pollers are started: Kafka auto-commit cannot be allowed to commit independently while the producer
+@@ -357,6 +439,7 @@ public class KafkaConsumer extends DefaultConsumer
+ 
+             super.doStop();
+         } finally {
++            releaseSuppliedListener();
+             seekToApplied.clear();
+             unregisterAsynchronousHandoffTracking();
+         }
+diff --git a/components/camel-kafka/src/main/java/org/apache/camel/component/kafka/consumer/errorhandler/KafkaConsumerListener.java b/components/camel-kafka/src/main/java/org/apache/camel/component/kafka/consumer/errorhandler/KafkaConsumerListener.java
+index 645005c1f..5df7e0a56 100644
+--- a/components/camel-kafka/src/main/java/org/apache/camel/component/kafka/consumer/errorhandler/KafkaConsumerListener.java
++++ b/components/camel-kafka/src/main/java/org/apache/camel/component/kafka/consumer/errorhandler/KafkaConsumerListener.java
+@@ -17,6 +17,7 @@
+ 
+ package org.apache.camel.component.kafka.consumer.errorhandler;
+ 
++import java.util.concurrent.atomic.AtomicBoolean;
+ import java.util.function.Predicate;
+ 
+ import org.apache.camel.component.kafka.SeekPolicy;
+@@ -32,6 +33,11 @@ import org.slf4j.LoggerFactory;
+  * The consumer listener of the pausable EIP for Kafka. When the check of the pausable EIP fails after a poll, or the
+  * processing of a record fails, it pauses the partitions and seeks each partition back to the first record of the poll
+  * that was not processed, so that the consumer continues with that record after it resumes.
++ * <p>
++ * Each consumer thread gets its own copy of the listener when {@code consumersCount} is greater than 1, with the same
++ * check, and so does a route when another running route already uses the same listener bean. In both cases, a subclass
++ * must override {@link #newInstance()} to return a new instance of its own type, or the route fails to start. Give each
++ * route its own listener: a listener holds one check.
+  */
+ public class KafkaConsumerListener implements ConsumerListener<Object, ProcessingResult> {
+     private static final Logger LOG = LoggerFactory.getLogger(KafkaConsumerListener.class);
+@@ -40,6 +46,8 @@ public class KafkaConsumerListener implements ConsumerListener<Object, Processin
+     private ConsumerRecords<?, ?> polledRecords;
+ 
+     private Predicate<?> afterConsumeEval;
++    // whether a running route has claimed this instance, so no other route may use it itself (CAMEL-29111)
++    private final AtomicBoolean inUse = new AtomicBoolean();
+ 
+     public Consumer<?, ?> getConsumer() {
+         return consumer;
+@@ -70,6 +78,43 @@ public class KafkaConsumerListener implements ConsumerListener<Object, Processin
+         this.afterConsumeEval = afterConsumeEval;
+     }
+ 
++    /**
++     * A copy of this listener for one consumer thread, with the same check. A subclass overrides {@link #newInstance()}
++     * to return a new instance of its own type; this final method sets the check on it.
++     *
++     * @return the listener for one consumer thread, never null
++     * @since  4.25
++     */
++    public final KafkaConsumerListener copy() {
++        KafkaConsumerListener copy = newInstance();
++        if (copy != null) {
++            copy.afterConsumeEval = afterConsumeEval;
++            copy.seekPolicy = seekPolicy;
++        }
++        return copy;
++    }
++
++    /**
++     * A new instance of the type of this listener, with the state of a subclass. {@link #copy()} sets the check on it.
++     * It must return a new instance on every call, never this listener itself and never null.
++     *
++     * @return a new instance of the type of this listener, with the state of a subclass
++     * @since  4.25
++     */
++    protected KafkaConsumerListener newInstance() {
++        return new KafkaConsumerListener();
++    }
++
++    /** Claims this instance for one route; false when another running route already claimed it. */
++    public boolean claimInUse() {
++        return inUse.compareAndSet(false, true);
++    }
++
++    /** Releases this instance when the route that claimed it stops. */
++    public void releaseInUse() {
++        inUse.set(false);
++    }
++
+     /**
+      * Runs after every poll, before the records of the poll are processed.
+      *
+diff --git a/components/camel-kafka/src/test/java/org/apache/camel/component/kafka/KafkaPausableConsumerMultipleConsumersTest.java b/components/camel-kafka/src/test/java/org/apache/camel/component/kafka/KafkaPausableConsumerMultipleConsumersTest.java
+new file mode 100644
+index 000000000..d412f9728
+--- /dev/null
++++ b/components/camel-kafka/src/test/java/org/apache/camel/component/kafka/KafkaPausableConsumerMultipleConsumersTest.java
+@@ -0,0 +1,520 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.camel.component.kafka;
++
++import java.time.Duration;
++import java.util.ArrayList;
++import java.util.Collection;
++import java.util.ConcurrentModificationException;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.Properties;
++import java.util.Set;
++import java.util.concurrent.CopyOnWriteArrayList;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.atomic.AtomicBoolean;
++import java.util.concurrent.atomic.AtomicInteger;
++import java.util.concurrent.locks.LockSupport;
++
++import org.apache.camel.BindToRegistry;
++import org.apache.camel.builder.RouteBuilder;
++import org.apache.camel.component.kafka.consumer.errorhandler.KafkaConsumerListener;
++import org.apache.camel.component.mock.MockEndpoint;
++import org.apache.camel.test.junit6.CamelTestSupport;
++import org.apache.camel.test.junit6.TestExecutionConfiguration;
++import org.apache.kafka.clients.consumer.Consumer;
++import org.apache.kafka.clients.consumer.ConsumerRecord;
++import org.apache.kafka.clients.consumer.ConsumerRecords;
++import org.apache.kafka.clients.consumer.MockConsumer;
++import org.apache.kafka.clients.producer.Producer;
++import org.apache.kafka.common.TopicPartition;
++import org.apache.logging.log4j.Level;
++import org.apache.logging.log4j.LogManager;
++import org.apache.logging.log4j.core.LogEvent;
++import org.apache.logging.log4j.core.Logger;
++import org.apache.logging.log4j.core.appender.AbstractAppender;
++import org.apache.logging.log4j.core.config.Property;
++import org.junit.jupiter.api.AfterEach;
++import org.junit.jupiter.api.BeforeEach;
++import org.junit.jupiter.api.Test;
++
++import static org.awaitility.Awaitility.await;
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertNotNull;
++import static org.junit.jupiter.api.Assertions.assertNotSame;
++import static org.junit.jupiter.api.Assertions.assertSame;
++import static org.junit.jupiter.api.Assertions.assertThrows;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++/**
++ * The pausable EIP with {@code consumersCount=2} (CAMEL-29111): each consumer thread must pause, resume and seek its
++ * own Kafka consumer. The mock consumers enforce the thread affinity of the real Kafka consumer, so a listener that is
++ * shared between the threads fails here as it does with a broker. Uses {@link MockConsumer}s instead of a broker.
++ */
++class KafkaPausableConsumerMultipleConsumersTest extends CamelTestSupport {
++
++    private static final String TOPIC = "pausable-multiple-consumers";
++    private static final TopicPartition PARTITION_0 = new TopicPartition(TOPIC, 0);
++    private static final TopicPartition PARTITION_1 = new TopicPartition(TOPIC, 1);
++
++    private final List<ThreadCheckingMockConsumer> mockConsumers = new CopyOnWriteArrayList<>();
++    private final AtomicBoolean canContinue = new AtomicBoolean(true);
++    private final List<String> warnings = new CopyOnWriteArrayList<>();
++    private final Logger logger = (Logger) LogManager.getLogger(KafkaConsumer.class);
++    private final AbstractAppender appender = new AbstractAppender(
++            "KafkaPausableConsumerMultipleConsumersTest", null, null, true, Property.EMPTY_ARRAY) {
++                @Override
++                public void append(LogEvent event) {
++                    if (event.getLevel().isMoreSpecificThan(Level.WARN)) {
++                        warnings.add(event.getMessage().getFormattedMessage());
++                    }
++                }
++            };
++
++    @BeforeEach
++    void captureWarnings() {
++        appender.start();
++        logger.addAppender(appender);
++    }
++
++    @AfterEach
++    void stopCapture() {
++        logger.removeAppender(appender);
++        appender.stop();
++    }
++
++    @BindToRegistry("mockFactory")
++    private final KafkaClientFactory factory = new KafkaClientFactory() {
++        @Override
++        public Producer getProducer(Properties kafkaProps) {
++            throw new UnsupportedOperationException();
++        }
++
++        @Override
++        public synchronized Consumer getConsumer(Properties kafkaProps) {
++            TopicPartition partition = mockConsumers.isEmpty() ? PARTITION_0 : PARTITION_1;
++            ThreadCheckingMockConsumer consumer = new ThreadCheckingMockConsumer(partition);
++            consumer.updateBeginningOffsets(Map.of(partition, 0L));
++            consumer.schedulePollTask(() -> consumer.rebalance(List.of(partition)));
++            mockConsumers.add(consumer);
++            return consumer;
++        }
++
++        @Override
++        public String getBrokers(KafkaConfiguration configuration) {
++            return "localhost:9092";
++        }
++    };
++
++    @Override
++    public void configureTest(TestExecutionConfiguration testExecutionConfiguration) {
++        testExecutionConfiguration.withUseRouteBuilder(false);
++    }
++
++    @Test
++    void testRecordsOfBothConsumersAreProcessedWhenCheckPasses() throws Exception {
++        startRoute();
++        MockEndpoint mock = getMockEndpoint("mock:result");
++        mock.expectedBodiesReceivedInAnyOrder("a0", "a1", "a2", "a3", "b0", "b1", "b2", "b3");
++        addRecords();
++        mock.assertIsSatisfied();
++    }
++
++    @Test
++    void testRecordsOfBothConsumersAreProcessedOnceAfterPauseAndResume() throws Exception {
++        canContinue.set(false);
++        startRoute();
++        MockEndpoint mock = getMockEndpoint("mock:result");
++        mock.expectedMessageCount(0);
++        addRecords();
++        // both consumers polled and paused: no record is processed while the check fails
++        await().atMost(20, TimeUnit.SECONDS)
++                .until(() -> mockConsumers.stream().allMatch(consumer -> consumer.paused));
++        mock.assertIsSatisfied();
++
++        mock.reset();
++        mock.expectedBodiesReceivedInAnyOrder("a0", "a1", "a2", "a3", "b0", "b1", "b2", "b3");
++        mock.setAssertPeriod(500);
++        canContinue.set(true);
++        mock.assertIsSatisfied();
++    }
++
++    @Test
++    void testSuppliedSubclassRunsItselfWithOneConsumer() throws Exception {
++        CountingListener listener = new CountingListener(new AtomicInteger());
++        startRoute(listener, 1);
++        MockEndpoint mock = getMockEndpoint("mock:result");
++        mock.expectedBodiesReceivedInAnyOrder("a0", "a1", "a2", "a3");
++        addRecords();
++        mock.assertIsSatisfied();
++        // with consumersCount=1 the supplied instance itself runs, as before CAMEL-29111
++        assertTrue(listener.afterConsumeCalls.get() > 0, "the supplied subclass instance must run");
++        assertNotNull(listener.getConsumer(), "the consumer of the thread is set on the supplied instance");
++    }
++
++    @Test
++    void testSuppliedListenerRunsItselfAgainAfterRouteRestart() throws Exception {
++        CountingListener listener = new CountingListener(new AtomicInteger());
++        startRoute(listener, 1);
++        MockEndpoint mock = getMockEndpoint("mock:result");
++        mock.expectedBodiesReceivedInAnyOrder("a0", "a1", "a2", "a3");
++        addRecords();
++        mock.assertIsSatisfied();
++        assertSame(mockConsumers.get(0), listener.getConsumer());
++
++        // stopping the route releases the supplied listener, so the restarted route works with the supplied
++        // instance itself again: a listener that is still marked in use would be copied, and a subclass that does
++        // not override newInstance() would then fail the startup
++        context.getRouteController().stopRoute("kafka");
++        int callsBeforeRestart = listener.afterConsumeCalls.get();
++        context.getRouteController().startRoute("kafka");
++        await().atMost(20, TimeUnit.SECONDS)
++                .until(() -> mockConsumers.size() == 2
++                        && mockConsumers.stream().allMatch(consumer -> consumer.assigned));
++        mock.reset();
++        mock.expectedBodiesReceivedInAnyOrder("b0", "b1", "b2", "b3");
++        addRecords(mockConsumers.get(1));
++        mock.assertIsSatisfied();
++        assertTrue(listener.afterConsumeCalls.get() > callsBeforeRestart,
++                "the supplied instance itself must run again after the restart");
++        assertSame(mockConsumers.get(1), listener.getConsumer(),
++                "the consumer of the restarted route is set on the supplied instance, not on a copy");
++    }
++
++    @Test
++    void testSubclassWithoutNewInstanceFailsStartupWithMultipleConsumers() throws Exception {
++        context.addRoutes(routeBuilder(new CountingListener(new AtomicInteger()), 2));
++        Exception failure = assertThrows(Exception.class, () -> context.start());
++        StringBuilder messages = new StringBuilder();
++        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
++            messages.append(cause.getMessage()).append('\n');
++        }
++        assertTrue(messages.toString().contains("must override")
++                && messages.toString().contains("newInstance()"),
++                "startup must tell the user to override newInstance(), but was: " + messages);
++        assertEquals(0, mockConsumers.size(), "no consumer thread must start when the listener cannot be copied");
++    }
++
++    @Test
++    void testSubclassWithNewInstanceRunsAsCopiesWithMultipleConsumers() throws Exception {
++        AtomicInteger newInstanceCalls = new AtomicInteger();
++        CopyingListener listener = new CopyingListener(newInstanceCalls);
++        startRoute(listener, 2);
++        MockEndpoint mock = getMockEndpoint("mock:result");
++        mock.expectedBodiesReceivedInAnyOrder("a0", "a1", "a2", "a3", "b0", "b1", "b2", "b3");
++        addRecords();
++        mock.assertIsSatisfied();
++        assertEquals(2, newInstanceCalls.get(), "one new instance per consumer thread");
++        assertTrue(listener.afterConsumeCalls.get() > 0, "the copies of the subclass must run");
++    }
++
++    @Test
++    void testSharedListenerBeanLosesNoRecords() throws Exception {
++        // a listener bean shared by two routes holds one check, so the routes may not run with their own check (a WARN
++        // is logged), but no record must be lost
++        canContinue.set(false);
++        KafkaConsumerListener shared = new KafkaConsumerListener();
++        context.addRoutes(new RouteBuilder() {
++            @Override
++            public void configure() {
++                from("kafka:" + TOPIC
++                     + "?brokers=localhost:9092&kafkaClientFactory=#mockFactory&groupId=test-first&pollTimeoutMs=10")
++                        .routeId("kafka-first")
++                        .pausable(shared, o -> true)
++                        .to("mock:result");
++                from("kafka:" + TOPIC
++                     + "?brokers=localhost:9092&kafkaClientFactory=#mockFactory&groupId=test-second&pollTimeoutMs=10")
++                        .routeId("kafka-second")
++                        .pausable(shared, o -> canContinue.get())
++                        .to("mock:result");
++            }
++        });
++        context.start();
++        await().atMost(20, TimeUnit.SECONDS)
++                .until(() -> mockConsumers.size() == 2
++                        && mockConsumers.stream().allMatch(consumer -> consumer.assigned));
++        MockEndpoint mock = getMockEndpoint("mock:result");
++        mock.expectedBodiesReceivedInAnyOrder("a0", "a1", "a2", "a3", "b0", "b1", "b2", "b3");
++        addRecords();
++        canContinue.set(true);
++        mock.assertIsSatisfied();
++    }
++
++    @Test
++    void testSharedListenerBeanWarnsWhenBothRoutesHaveMultipleConsumers() throws Exception {
++        // the WARN about a shared bean must not depend on consumersCount: with two consumer threads each, neither
++        // route works with the bean itself, but both copies still get the check of the route created last
++        startTwoRoutesSharingOneListener(2, 2);
++        assertEquals(1, sharedBeanWarnings(), "one WARN for the shared bean: " + warnings);
++    }
++
++    @Test
++    void testSharedListenerBeanWarnsWhenOnlyOneRouteHasMultipleConsumers() throws Exception {
++        startTwoRoutesSharingOneListener(1, 2);
++        assertEquals(1, sharedBeanWarnings(), "one WARN for the shared bean: " + warnings);
++    }
++
++    @Test
++    void testEqualButDistinctListenersEachRunThemselvesWithOneConsumer() throws Exception {
++        // the in-use claim is on the instance: two distinct instances that are equal() to each other are not the same
++        // bean, so each route works with its own supplied instance instead of a copy (a copy of this subclass, which
++        // does not override newInstance(), would fail the startup)
++        EqualListener first = new EqualListener(new AtomicInteger());
++        EqualListener second = new EqualListener(new AtomicInteger());
++        assertEquals(first, second);
++        context.addRoutes(new RouteBuilder() {
++            @Override
++            public void configure() {
++                from("kafka:" + TOPIC
++                     + "?brokers=localhost:9092&kafkaClientFactory=#mockFactory&groupId=test-first&pollTimeoutMs=10")
++                        .routeId("kafka-first")
++                        .pausable(first, o -> true)
++                        .to("mock:result");
++                from("kafka:" + TOPIC
++                     + "?brokers=localhost:9092&kafkaClientFactory=#mockFactory&groupId=test-second&pollTimeoutMs=10")
++                        .routeId("kafka-second")
++                        .pausable(second, o -> true)
++                        .to("mock:result");
++            }
++        });
++        context.start();
++        await().atMost(20, TimeUnit.SECONDS)
++                .until(() -> mockConsumers.size() == 2
++                        && mockConsumers.stream().allMatch(consumer -> consumer.assigned));
++        MockEndpoint mock = getMockEndpoint("mock:result");
++        mock.expectedBodiesReceivedInAnyOrder("a0", "a1", "a2", "a3", "b0", "b1", "b2", "b3");
++        addRecords();
++        mock.assertIsSatisfied();
++        assertTrue(first.afterConsumeCalls.get() > 0, "the first supplied instance itself must run");
++        assertTrue(second.afterConsumeCalls.get() > 0, "the second supplied instance itself must run");
++        assertNotNull(first.getConsumer());
++        assertNotNull(second.getConsumer());
++        assertNotSame(first.getConsumer(), second.getConsumer(),
++                "each supplied instance works with the consumer of its own route");
++    }
++
++    private void startTwoRoutesSharingOneListener(int firstConsumersCount, int secondConsumersCount) throws Exception {
++        KafkaConsumerListener shared = new KafkaConsumerListener();
++        context.addRoutes(new RouteBuilder() {
++            @Override
++            public void configure() {
++                from("kafka:" + TOPIC
++                     + "?brokers=localhost:9092&kafkaClientFactory=#mockFactory&groupId=test-first&pollTimeoutMs=10"
++                     + "&consumersCount=" + firstConsumersCount)
++                        .routeId("kafka-first")
++                        .pausable(shared, o -> true)
++                        .to("mock:result");
++                from("kafka:" + TOPIC
++                     + "?brokers=localhost:9092&kafkaClientFactory=#mockFactory&groupId=test-second&pollTimeoutMs=10"
++                     + "&consumersCount=" + secondConsumersCount)
++                        .routeId("kafka-second")
++                        .pausable(shared, o -> true)
++                        .to("mock:result");
++            }
++        });
++        context.start();
++        await().atMost(20, TimeUnit.SECONDS)
++                .until(() -> mockConsumers.size() == firstConsumersCount + secondConsumersCount
++                        && mockConsumers.stream().allMatch(consumer -> consumer.assigned));
++    }
++
++    private long sharedBeanWarnings() {
++        return warnings.stream()
++                .filter(message -> message.contains("KafkaConsumerListener bean is shared with another route"))
++                .count();
++    }
++
++    private void addRecords() {
++        for (ThreadCheckingMockConsumer consumer : mockConsumers) {
++            addRecords(consumer);
++        }
++    }
++
++    private void addRecords(ThreadCheckingMockConsumer consumer) {
++        String prefix = consumer.partition.partition() == 0 ? "a" : "b";
++        for (int i = 0; i < 4; i++) {
++            consumer.addRecord(new ConsumerRecord<>(TOPIC, consumer.partition.partition(), i, null, prefix + i));
++        }
++    }
++
++    private void startRoute() throws Exception {
++        startRoute(new KafkaConsumerListener(), 2);
++    }
++
++    private void startRoute(KafkaConsumerListener listener, int consumersCount) throws Exception {
++        context.addRoutes(routeBuilder(listener, consumersCount));
++        context.start();
++        // every consumer thread created its consumer and got its partition, so every thread called setConsumer on
++        // its listener before any record is added
++        await().atMost(20, TimeUnit.SECONDS)
++                .until(() -> mockConsumers.size() == consumersCount
++                        && mockConsumers.stream().allMatch(consumer -> consumer.assigned));
++    }
++
++    private RouteBuilder routeBuilder(KafkaConsumerListener listener, int consumersCount) {
++        return new RouteBuilder() {
++            @Override
++            public void configure() {
++                from("kafka:" + TOPIC
++                     + "?brokers=localhost:9092&kafkaClientFactory=#mockFactory&groupId=test&pollTimeoutMs=10"
++                     + "&consumersCount=" + consumersCount)
++                        .routeId("kafka")
++                        .pausable(listener, o -> canContinue.get())
++                        .to("mock:result");
++            }
++        };
++    }
++
++    /**
++     * A subclass that does not override {@code newInstance()}: it runs itself with one consumer, and cannot be copied.
++     */
++    private static class CountingListener extends KafkaConsumerListener {
++        final AtomicInteger afterConsumeCalls;
++
++        CountingListener(AtomicInteger afterConsumeCalls) {
++            this.afterConsumeCalls = afterConsumeCalls;
++        }
++
++        @Override
++        public boolean afterConsume(Object polled) {
++            afterConsumeCalls.incrementAndGet();
++            return super.afterConsume(polled);
++        }
++    }
++
++    /**
++     * A subclass whose instances are all {@code equal()} to each other and share one {@code hashCode()}: distinct
++     * instances must still not be mistaken for one shared bean.
++     */
++    private static final class EqualListener extends CountingListener {
++        EqualListener(AtomicInteger afterConsumeCalls) {
++            super(afterConsumeCalls);
++        }
++
++        @Override
++        public boolean equals(Object other) {
++            return other instanceof EqualListener;
++        }
++
++        @Override
++        public int hashCode() {
++            return 42;
++        }
++    }
++
++    /**
++     * A subclass that overrides only {@code newInstance()} to return a new instance of its own type: it does not set
++     * the check on the new instance, {@code copy()} of the base class carries the check over.
++     */
++    private static final class CopyingListener extends CountingListener {
++        private final AtomicInteger newInstanceCalls;
++
++        CopyingListener(AtomicInteger newInstanceCalls) {
++            super(new AtomicInteger());
++            this.newInstanceCalls = newInstanceCalls;
++        }
++
++        private CopyingListener(AtomicInteger newInstanceCalls, AtomicInteger afterConsumeCalls) {
++            super(afterConsumeCalls);
++            this.newInstanceCalls = newInstanceCalls;
++        }
++
++        @Override
++        protected KafkaConsumerListener newInstance() {
++            newInstanceCalls.incrementAndGet();
++            return new CopyingListener(newInstanceCalls, afterConsumeCalls);
++        }
++    }
++
++    /**
++     * A {@link MockConsumer} that, like the real Kafka consumer, refuses to be used from a thread other than the one
++     * that polls it, and that returns the records again after a seek back.
++     */
++    private static final class ThreadCheckingMockConsumer extends MockConsumer<Object, Object> {
++
++        private final TopicPartition partition;
++        private final Map<TopicPartition, List<ConsumerRecord<Object, Object>>> returned = new HashMap<>();
++        private volatile Thread owner;
++        private volatile boolean assigned;
++        private volatile boolean paused;
++
++        ThreadCheckingMockConsumer(TopicPartition partition) {
++            super("earliest");
++            this.partition = partition;
++        }
++
++        private void checkThread() {
++            Thread current = Thread.currentThread();
++            if (owner != null && owner != current) {
++                throw new ConcurrentModificationException(
++                        "KafkaConsumer is not safe for multi-threaded access: " + partition
++                                                          + " is polled by " + owner.getName()
++                                                          + " but used by " + current.getName());
++            }
++        }
++
++        @Override
++        public synchronized ConsumerRecords<Object, Object> poll(Duration timeout) {
++            owner = Thread.currentThread();
++            ConsumerRecords<Object, Object> records = super.poll(timeout);
++            assigned = !assignment().isEmpty();
++            for (TopicPartition tp : records.partitions()) {
++                returned.computeIfAbsent(tp, p -> new ArrayList<>()).addAll(records.records(tp));
++            }
++            if (records.isEmpty()) {
++                // a real consumer waits up to the poll timeout when there is nothing to fetch
++                LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
++            }
++            return records;
++        }
++
++        @Override
++        public synchronized Set<TopicPartition> assignment() {
++            checkThread();
++            return super.assignment();
++        }
++
++        @Override
++        public synchronized void pause(Collection<TopicPartition> partitions) {
++            checkThread();
++            paused = true;
++            super.pause(partitions);
++        }
++
++        @Override
++        public synchronized void resume(Collection<TopicPartition> partitions) {
++            checkThread();
++            paused = false;
++            super.resume(partitions);
++        }
++
++        @Override
++        public synchronized void seek(TopicPartition tp, long offset) {
++            checkThread();
++            super.seek(tp, offset);
++            List<ConsumerRecord<Object, Object>> records = returned.getOrDefault(tp, new ArrayList<>());
++            records.stream().filter(r -> r.offset() >= offset).forEach(this::addRecord);
++            records.removeIf(r -> r.offset() >= offset);
++        }
++
++        @Override
++        public synchronized void close() {
++            // keep the mock usable: a stopped route closes the consumer
++        }
++    }
++}
+diff --git a/components/camel-kafka/src/test/java/org/apache/camel/component/kafka/consumer/errorhandler/KafkaConsumerListenerTest.java b/components/camel-kafka/src/test/java/org/apache/camel/component/kafka/consumer/errorhandler/KafkaConsumerListenerTest.java
+new file mode 100644
+index 000000000..1c0fde7fd
+--- /dev/null
++++ b/components/camel-kafka/src/test/java/org/apache/camel/component/kafka/consumer/errorhandler/KafkaConsumerListenerTest.java
+@@ -0,0 +1,152 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.camel.component.kafka.consumer.errorhandler;
++
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++import java.util.concurrent.atomic.AtomicBoolean;
++
++import org.apache.camel.component.kafka.SeekPolicy;
++import org.apache.kafka.clients.consumer.ConsumerRecord;
++import org.apache.kafka.clients.consumer.ConsumerRecords;
++import org.apache.kafka.clients.consumer.MockConsumer;
++import org.apache.kafka.common.TopicPartition;
++import org.junit.jupiter.api.Test;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++import static org.junit.jupiter.api.Assertions.assertNotSame;
++import static org.junit.jupiter.api.Assertions.assertNull;
++import static org.junit.jupiter.api.Assertions.assertSame;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++/**
++ * Each consumer thread works with its own {@link KafkaConsumerListener#copy()} of the listener of the route, so the
++ * threads of an endpoint with {@code consumersCount} greater than 1 do not overwrite each other's Kafka consumer
++ * (CAMEL-29111).
++ */
++class KafkaConsumerListenerTest {
++
++    private static final TopicPartition PARTITION_0 = new TopicPartition("orders", 0);
++    private static final TopicPartition PARTITION_1 = new TopicPartition("orders", 1);
++
++    @Test
++    void copyKeepsTheCheckButNotTheConsumer() {
++        AtomicBoolean canContinue = new AtomicBoolean(true);
++        KafkaConsumerListener listener = new KafkaConsumerListener();
++        listener.setResumableCheck(o -> canContinue.get());
++        listener.setSeekPolicy(SeekPolicy.BEGINNING);
++        listener.setConsumer(mockConsumer(PARTITION_0));
++
++        KafkaConsumerListener copy = listener.copy();
++
++        assertNotSame(listener, copy);
++        assertNull(copy.getConsumer(), "the copy must not keep the consumer of the listener it was copied from");
++        assertEquals(SeekPolicy.BEGINNING, copy.getSeekPolicy());
++
++        // the copy evaluates the same check as the listener of the route
++        MockConsumer<Object, Object> consumer = mockConsumer(PARTITION_1);
++        copy.setConsumer(consumer);
++        assertTrue(copy.afterConsume(records(PARTITION_1, 0)));
++        assertTrue(consumer.paused().isEmpty());
++
++        canContinue.set(false);
++        assertFalse(copy.afterConsume(records(PARTITION_1, 0)));
++        assertEquals(Set.of(PARTITION_1), consumer.paused());
++    }
++
++    @Test
++    void copyOfSubclassCarriesTheCheckEvenWhenTheSubclassOnlyReturnsANewInstance() {
++        AtomicBoolean canContinue = new AtomicBoolean(false);
++        // the subclass overrides only newInstance() and never sets the check on the new instance: copy() of the
++        // base class must carry the check (and the seek policy) over, so the subclass cannot forget it
++        StatefulListener listener = new StatefulListener("state");
++        listener.setResumableCheck(o -> canContinue.get());
++        listener.setSeekPolicy(SeekPolicy.BEGINNING);
++        listener.setConsumer(mockConsumer(PARTITION_0));
++
++        KafkaConsumerListener copy = listener.copy();
++
++        assertNotSame(listener, copy);
++        assertSame(StatefulListener.class, copy.getClass(), "the copy is of the type of the subclass");
++        assertEquals("state", ((StatefulListener) copy).state, "the state of the subclass is on the copy");
++        assertNull(copy.getConsumer(), "the copy must not keep the consumer of the listener it was copied from");
++        assertEquals(SeekPolicy.BEGINNING, copy.getSeekPolicy());
++
++        MockConsumer<Object, Object> consumer = mockConsumer(PARTITION_1);
++        copy.setConsumer(consumer);
++        assertFalse(copy.afterConsume(records(PARTITION_1, 0)), "the copy evaluates the check of the subclass");
++        assertEquals(Set.of(PARTITION_1), consumer.paused());
++
++        canContinue.set(true);
++        assertTrue(copy.afterConsume(records(PARTITION_1, 0)));
++        assertTrue(consumer.paused().isEmpty());
++    }
++
++    @Test
++    void copiesPauseAndSeekOnlyTheirOwnConsumer() {
++        KafkaConsumerListener listener = new KafkaConsumerListener();
++        listener.setResumableCheck(o -> false);
++
++        KafkaConsumerListener first = listener.copy();
++        KafkaConsumerListener second = listener.copy();
++        MockConsumer<Object, Object> firstConsumer = mockConsumer(PARTITION_0);
++        MockConsumer<Object, Object> secondConsumer = mockConsumer(PARTITION_1);
++        // the order in which the consumer threads set their consumer must not matter: the last one must not win
++        first.setConsumer(firstConsumer);
++        second.setConsumer(secondConsumer);
++
++        assertFalse(first.afterConsume(records(PARTITION_0, 5)));
++        assertEquals(Set.of(PARTITION_0), firstConsumer.paused());
++        assertEquals(5L, firstConsumer.position(PARTITION_0), "the first consumer seeks back to its first record");
++        assertTrue(secondConsumer.paused().isEmpty(), "the second consumer must not be paused by the first listener");
++
++        assertFalse(second.afterConsume(records(PARTITION_1, 7)));
++        assertEquals(Set.of(PARTITION_1), secondConsumer.paused());
++        assertEquals(7L, secondConsumer.position(PARTITION_1), "the second consumer seeks back to its first record");
++        assertEquals(5L, firstConsumer.position(PARTITION_0), "the first consumer must not be seeked by the second");
++    }
++
++    /** A subclass with state that overrides only {@code newInstance()}: it does not copy the check itself. */
++    private static final class StatefulListener extends KafkaConsumerListener {
++        private final String state;
++
++        StatefulListener(String state) {
++            this.state = state;
++        }
++
++        @Override
++        protected KafkaConsumerListener newInstance() {
++            return new StatefulListener(state);
++        }
++    }
++
++    private static MockConsumer<Object, Object> mockConsumer(TopicPartition partition) {
++        MockConsumer<Object, Object> consumer = new MockConsumer<>("earliest");
++        consumer.subscribe(List.of(partition.topic()));
++        consumer.updateBeginningOffsets(Map.of(partition, 0L));
++        consumer.rebalance(List.of(partition));
++        return consumer;
++    }
++
++    private static ConsumerRecords<Object, Object> records(TopicPartition partition, long offset) {
++        return new ConsumerRecords<>(
++                Map.of(partition,
++                        List.of(new ConsumerRecord<>(partition.topic(), partition.partition(), offset, null, "value"))));
++    }
++}
+diff --git a/core/camel-core-engine/src/main/docs/modules/eips/pages/pausable-eip.adoc b/core/camel-core-engine/src/main/docs/modules/eips/pages/pausable-eip.adoc
+index 56babc279..a05faa61e 100644
+--- a/core/camel-core-engine/src/main/docs/modules/eips/pages/pausable-eip.adoc
++++ b/core/camel-core-engine/src/main/docs/modules/eips/pages/pausable-eip.adoc
+@@ -99,7 +99,7 @@ public class ShopIsUp implements Predicate<Object> {
+ 
+ To try it, start Kafka with `camel infra run kafka`, and the route with `+camel run * --dep=camel-kafka+`.
+ 
+-[summary="Table: check false, check true again, a record that fails; the consumer seeks back to the record it did not process; the check runs after every poll",summary-hash=94c9097a]
++[summary="Table: check false, check true again, a record that fails; the consumer seeks back to the record it did not process; the check runs after every poll",summary-hash=393d169a]
+ == How It Works
+ 
+ Camel calls the check each time after it has polled Kafka, so at least every 5 seconds (`pollTimeoutMs`), also while the consumer is
+@@ -125,9 +125,10 @@ WARNING: A record that always fails is tried again for ever, and blocks those af
+ example with xref:manual::exception-clause.adoc[onException] and `handled`, or with a
+ xref:dead-letter-channel.adoc[Dead Letter Channel].
+ 
+-WARNING: Do not use it with `consumersCount` higher than `1`. All the consumers would use the same listener, and records are lost
+-(https://issues.apache.org/jira/browse/CAMEL-29111[CAMEL-29111]). Run more instances of the application instead. Give each route a
+-listener of its own, too.
++NOTE: With `consumersCount` greater than `1`, each consumer thread gets its own copy of the listener, with the same
++check. A route also works with a copy when another running route already uses the same listener bean. In both cases, a
++subclass of `KafkaConsumerListener` must override `newInstance()` to return a new instance of its own type, or the
++route fails to start. Give each route its own listener: a listener holds one check.
+ 
+ [summary="The generated table of options of the Pausable EIP",summary-hash=a2c40cd3]
+ == [[_eip_options]]Options
+diff --git a/docs/user-manual/modules/ROOT/pages/camel-4x-upgrade-guide-4_25.adoc b/docs/user-manual/modules/ROOT/pages/camel-4x-upgrade-guide-4_25.adoc
+index 1bfc00e6b..c05915d25 100644
+--- a/docs/user-manual/modules/ROOT/pages/camel-4x-upgrade-guide-4_25.adoc
++++ b/docs/user-manual/modules/ROOT/pages/camel-4x-upgrade-guide-4_25.adoc
+@@ -4840,6 +4840,20 @@ well to have the stop of such a consumer bounded.
+ 
+ The `seekTo` option (`BEGINNING` or `END`) used to run on every partition assignment: when the consumer started, after a rebalance, and after a reconnect. `BEGINNING` then replayed the whole partition, and `END` skipped records. Now `seekTo` is applied when a partition is assigned after the route starts, until the first records of that partition have been polled. A later assignment of the same partition keeps the committed offset. If the partition moves to another consumer of the same route before that first poll, `seekTo` is applied again on the new owner.
+ 
++=== camel-kafka - the pausable EIP works with consumersCount greater than 1
++
++[.upgrade-impact-breaking]#Breaking#
++
++With the pausable EIP and a `KafkaConsumerListener`, an endpoint with `consumersCount` greater than 1 lost records:
++the consumer threads shared one listener, each thread set its Kafka consumer on it, and the listener then paused,
++resumed and sought the consumer of another thread, which the Kafka client refuses. The records of that poll were not
++processed, and their offsets were committed.
++
++The pausable EIP now works with `consumersCount` greater than 1: each consumer thread gets its own copy of the
++listener, with the same check. A route also works with a copy when another running route already uses the same listener
++bean. In both cases, a subclass of `KafkaConsumerListener` must override the new `newInstance()` method to return a new
++instance of its own type, or the route fails to start. Give each route its own listener: a listener holds one check.
++
+ === camel-kafka - the records of an Iterable body use the partition, key and timestamp of the message
+ 
+ [.upgrade-impact-behavior]#Behavior change#
+-- 
+2.43.0
+
