@@ -1,0 +1,28 @@
+name: tmp-apply-29111-v2
+on:
+  push:
+    branches: [tmp-apply-29111-v2]
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: github.repository == 'Vansham-1406/camel'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply v2 patch on latest main and force-push PR branch
+        run: |
+          set -eux
+          cp camel-29111-v2.patch /tmp/camel-29111-v2.patch
+          git config user.name "Vansham-1406"
+          git config user.email "Vansham-1406@users.noreply.github.com"
+          git remote add upstream https://github.com/apache/camel.git || true
+          git fetch upstream main
+          git reset --hard FETCH_HEAD
+          git apply --whitespace=nowarn /tmp/camel-29111-v2.patch
+          git add -A
+          git status --short
+          git commit -m "CAMEL-29111: camel-kafka - pausable EIP with consumersCount greater than 1"
+          git push --force origin HEAD:CAMEL-29111-kafka-pausable
