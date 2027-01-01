@@ -20,9 +20,9 @@ jobs:
           git config user.email "vanshamaggarwal5@gmail.com"
           git remote add upstream https://github.com/apache/camel.git
           git fetch upstream main
-          git fetch origin camel-29112-nested-spring
-          test "$(git rev-parse --short=7 origin/camel-29112-nested-spring)" = "3bb6b20"
-          git checkout -B camel-29112-nested-spring upstream/main
+          git fetch origin CAMEL-29112-test-spring-nested
+          test "$(git rev-parse --short=7 origin/CAMEL-29112-test-spring-nested)" = "3bb6b20"
+          git checkout -B CAMEL-29112-test-spring-nested upstream/main
           git am /tmp/camel-29112-v4.patch
           git show --stat --oneline HEAD
-          git push --force-with-lease origin camel-29112-nested-spring
+          git push --force-with-lease origin CAMEL-29112-test-spring-nested
