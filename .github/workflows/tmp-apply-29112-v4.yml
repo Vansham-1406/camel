@@ -1,0 +1,28 @@
+name: tmp-apply-29112-v4
+on:
+  push:
+    branches: [tmp-apply-29112-v4]
+    paths: [.github/workflows/tmp-apply-29112-v4.yml]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply v4 patch and push to PR branch
+        run: |
+          set -euxo pipefail
+          cp camel-29112-v4.patch /tmp/
+          git config user.name "Vansham Aggarwal"
+          git config user.email "vanshamaggarwal5@gmail.com"
+          git remote add upstream https://github.com/apache/camel.git
+          git fetch upstream main
+          git fetch origin camel-29112-nested-spring
+          test "$(git rev-parse --short=7 origin/camel-29112-nested-spring)" = "3bb6b20"
+          git checkout -B camel-29112-nested-spring upstream/main
+          git am /tmp/camel-29112-v4.patch
+          git show --stat --oneline HEAD
+          git push --force-with-lease origin camel-29112-nested-spring
