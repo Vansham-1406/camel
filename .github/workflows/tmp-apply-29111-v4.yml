@@ -1,0 +1,40 @@
+name: tmp-apply-29111-v4
+on:
+  push:
+    branches: [tmp-apply-29111-v4]
+    paths: [".github/workflows/tmp-apply-29111-v4.yml"]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Apply v4 patch and force-push PR branch
+        env:
+          EXPECTED: 508c1d9
+        run: |
+          set -eux
+          cp camel-29111-v4.patch /tmp/v4.patch
+          git config user.name "Vansham-1406"
+          git config user.email "Vansham-1406@users.noreply.github.com"
+          git remote add upstream https://github.com/apache/camel.git || true
+          git fetch upstream main
+          git fetch origin CAMEL-29111-kafka-pausable
+          CURRENT="$(git rev-parse --short=7 FETCH_HEAD)"
+          echo "current PR head: $CURRENT expected: $EXPECTED"
+          test "$CURRENT" = "$EXPECTED"
+          git checkout -B CAMEL-29111-kafka-pausable upstream/main
+          if ! git am /tmp/v4.patch; then
+            git am --abort || true
+            echo "git am on upstream/main failed; retrying on previous PR base"
+            git fetch origin CAMEL-29111-kafka-pausable
+            git checkout -B CAMEL-29111-kafka-pausable FETCH_HEAD^
+            git am /tmp/v4.patch
+          fi
+          git log --oneline -3
+          git show --stat --oneline HEAD
+          git push --force-with-lease=CAMEL-29111-kafka-pausable:"$EXPECTED" origin HEAD:CAMEL-29111-kafka-pausable
