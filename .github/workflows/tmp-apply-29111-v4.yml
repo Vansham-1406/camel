@@ -27,13 +27,11 @@ jobs:
           CURRENT="$(git rev-parse --short=7 FETCH_HEAD)"
           echo "current PR head: $CURRENT expected: $EXPECTED"
           test "$CURRENT" = "$EXPECTED"
-          git checkout -B CAMEL-29111-kafka-pausable upstream/main
+          git checkout -B CAMEL-29111-kafka-pausable FETCH_HEAD^
           if ! git am /tmp/v4.patch; then
             git am --abort || true
-            echo "git am on upstream/main failed; retrying on previous PR base"
-            git fetch origin CAMEL-29111-kafka-pausable
-            git checkout -B CAMEL-29111-kafka-pausable FETCH_HEAD^
-            git am /tmp/v4.patch
+            echo "plain git am failed; retrying with --3way"
+            git am --3way /tmp/v4.patch
           fi
           git log --oneline -3
           git show --stat --oneline HEAD
