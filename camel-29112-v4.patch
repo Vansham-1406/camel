@@ -1,0 +1,2590 @@
+From a1fe3d1a6c9ea918218233cae2606147e12909d5 Mon Sep 17 00:00:00 2001
+From: Vansham Aggarwal <vanshamaggarwal6@gmail.com>
+Date: Fri, 1 Jan 2027 06:47:15 +0000
+Subject: [PATCH] CAMEL-29112: camel-test-spring - a @Nested class with its own
+ Spring configuration starts its CamelContext
+
+beforeTestClass of a @CamelSpringBootTest class prevents the
+CamelContext from being started until the test instance is prepared,
+so a Spring context loaded by a static @BeforeAll method does not
+start Camel before the Camel annotations are applied. A nested class
+with its own Spring configuration (@NestedTestConfiguration(OVERRIDE)
+without @CamelSpringBootTest) does not run that listener, so the
+prevention lasted for the whole nested class: its CamelContext was
+never started and a manual start() was ignored.
+
+@CamelSpringBootTest now also registers
+CamelSpringBootNestedTestExtension after SpringExtension, as JUnit
+extensions are inherited by nested classes while Spring test
+execution listeners are not. The listener records the test classes it
+runs for, and the extension allows the start again for a class that
+is not in that record. It also starts the CamelContext before the
+test method when the Spring context was already loaded while the
+start was prevented (PER_CLASS, a listener loading it in
+beforeTestClass, or the cached context of the enclosing class). For
+@UseAdviceWith on such a nested class it keeps the start prevented
+while the Spring context is loaded, also when a test method of the
+enclosing class ran first and when the context is loaded again for a
+later test method, without loading the context before the @BeforeAll
+methods. The same change is made in camel-test-spring-junit5 and
+camel-test-spring-junit6, and the component docs and the 4.25 upgrade
+guide are updated.
+
+Claude Code on behalf of Vansham Aggarwal
+
+Co-authored-by: Claude Code <noreply@anthropic.com>
+---
+ .../catalog/docs/test-spring-junit5.adoc      |  10 ++
+ .../catalog/docs/test-spring-junit6.adoc      |  10 ++
+ .../src/main/docs/test-spring-junit5.adoc     |  10 ++
+ .../junit5/CamelAnnotationsHandler.java       |  24 ++-
+ .../CamelSpringBootExecutionListener.java     |  35 ++++
+ .../CamelSpringBootNestedTestExtension.java   | 163 ++++++++++++++++++
+ .../spring/junit5/CamelSpringBootTest.java    |   4 +-
+ ...SpringBootTestNestedOuterOverrideTest.java |  73 ++++++++
+ ...rrideAdviceWithAfterEnclosingTestTest.java | 123 +++++++++++++
+ ...dOverrideAdviceWithDirtiesContextTest.java |  96 +++++++++++
+ ...gBootTestNestedOverrideAdviceWithTest.java |  87 ++++++++++
+ ...otTestNestedOverrideCachedContextTest.java |  71 ++++++++
+ ...NestedOverrideCamelSpringBootTestTest.java |  73 ++++++++
+ ...BootTestNestedOverrideNoBeforeAllTest.java |  66 +++++++
+ ...ingBootTestNestedOverridePerClassTest.java |  75 ++++++++
+ ...CamelSpringBootTestNestedOverrideTest.java |  91 ++++++++++
+ ...elSpringBootTestSubclassListenersTest.java |  74 ++++++++
+ .../src/main/docs/test-spring-junit6.adoc     |  10 ++
+ .../junit6/CamelAnnotationsHandler.java       |  24 ++-
+ .../CamelSpringBootExecutionListener.java     |  35 ++++
+ .../CamelSpringBootNestedTestExtension.java   | 163 ++++++++++++++++++
+ .../spring/junit6/CamelSpringBootTest.java    |   4 +-
+ ...SpringBootTestNestedOuterOverrideTest.java |  73 ++++++++
+ ...rrideAdviceWithAfterEnclosingTestTest.java | 123 +++++++++++++
+ ...dOverrideAdviceWithDirtiesContextTest.java |  96 +++++++++++
+ ...gBootTestNestedOverrideAdviceWithTest.java |  87 ++++++++++
+ ...otTestNestedOverrideCachedContextTest.java |  71 ++++++++
+ ...NestedOverrideCamelSpringBootTestTest.java |  73 ++++++++
+ ...BootTestNestedOverrideNoBeforeAllTest.java |  66 +++++++
+ ...ingBootTestNestedOverridePerClassTest.java |  75 ++++++++
+ ...CamelSpringBootTestNestedOverrideTest.java |  91 ++++++++++
+ ...elSpringBootTestSubclassListenersTest.java |  74 ++++++++
+ .../pages/camel-4x-upgrade-guide-4_25.adoc    |  19 ++
+ 33 files changed, 2149 insertions(+), 20 deletions(-)
+ create mode 100644 components/camel-test/camel-test-spring-junit5/src/main/java/org/apache/camel/test/spring/junit5/CamelSpringBootNestedTestExtension.java
+ create mode 100644 components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOuterOverrideTest.java
+ create mode 100644 components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideAdviceWithAfterEnclosingTestTest.java
+ create mode 100644 components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideAdviceWithDirtiesContextTest.java
+ create mode 100644 components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideAdviceWithTest.java
+ create mode 100644 components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideCachedContextTest.java
+ create mode 100644 components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideCamelSpringBootTestTest.java
+ create mode 100644 components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideNoBeforeAllTest.java
+ create mode 100644 components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverridePerClassTest.java
+ create mode 100644 components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideTest.java
+ create mode 100644 components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestSubclassListenersTest.java
+ create mode 100644 components/camel-test/camel-test-spring-junit6/src/main/java/org/apache/camel/test/spring/junit6/CamelSpringBootNestedTestExtension.java
+ create mode 100644 components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOuterOverrideTest.java
+ create mode 100644 components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideAdviceWithAfterEnclosingTestTest.java
+ create mode 100644 components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideAdviceWithDirtiesContextTest.java
+ create mode 100644 components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideAdviceWithTest.java
+ create mode 100644 components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideCachedContextTest.java
+ create mode 100644 components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideCamelSpringBootTestTest.java
+ create mode 100644 components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideNoBeforeAllTest.java
+ create mode 100644 components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverridePerClassTest.java
+ create mode 100644 components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideTest.java
+ create mode 100644 components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestSubclassListenersTest.java
+
+diff --git a/catalog/camel-catalog/src/generated/resources/org/apache/camel/catalog/docs/test-spring-junit5.adoc b/catalog/camel-catalog/src/generated/resources/org/apache/camel/catalog/docs/test-spring-junit5.adoc
+index 2d795432b..346efaaff 100644
+--- a/catalog/camel-catalog/src/generated/resources/org/apache/camel/catalog/docs/test-spring-junit5.adoc
++++ b/catalog/camel-catalog/src/generated/resources/org/apache/camel/catalog/docs/test-spring-junit5.adoc
+@@ -94,6 +94,16 @@ the message `Spring Boot detected`. Inject the `CamelContext` and the `ProducerT
+ when the `CamelContext` or other beans are injected as constructor parameters. To change the routes before they are
+ started, add `@UseAdviceWith` and start the `CamelContext` in the test.
+ 
++A `@Nested` class with its own Spring configuration (`@NestedTestConfiguration(OVERRIDE)` on the nested or the enclosing
++class, with `@ExtendWith(SpringExtension.class)` and `@ContextConfiguration`) and without `@CamelSpringBootTest` does
++not run the Camel test execution listener, but its `CamelContext` is still started before its test methods, also when
++its Spring context was already loaded and cached before the nested class ran. `@UseAdviceWith` on such a nested class is
++respected as well: its `CamelContext` is not started, also when a test method of the enclosing class ran first or the
++Spring context is loaded again for a later test method, so the routes can be advised and the `CamelContext` started in
++the test, unless the `CamelContext` was already started before the nested class began, such as a cached context shared
++with the enclosing class. The other Camel annotations, such as `@MockEndpoints`, `@ExcludeRoutes`, `@DisableJmx` and
++`@ShutdownTimeout`, are not applied to such a nested class: add `@CamelSpringBootTest` to the nested class for those.
++
+ === Camel annotations need a CamelContext
+ 
+ The test fails at setup with an `IllegalStateException` when the test class has one of the annotations
+diff --git a/catalog/camel-catalog/src/generated/resources/org/apache/camel/catalog/docs/test-spring-junit6.adoc b/catalog/camel-catalog/src/generated/resources/org/apache/camel/catalog/docs/test-spring-junit6.adoc
+index 59e017b43..d381131c2 100644
+--- a/catalog/camel-catalog/src/generated/resources/org/apache/camel/catalog/docs/test-spring-junit6.adoc
++++ b/catalog/camel-catalog/src/generated/resources/org/apache/camel/catalog/docs/test-spring-junit6.adoc
+@@ -94,6 +94,16 @@ the message `Spring Boot detected`. Inject the `CamelContext` and the `ProducerT
+ when the `CamelContext` or other beans are injected as constructor parameters. To change the routes before they are
+ started, add `@UseAdviceWith` and start the `CamelContext` in the test.
+ 
++A `@Nested` class with its own Spring configuration (`@NestedTestConfiguration(OVERRIDE)` on the nested or the enclosing
++class, with `@ExtendWith(SpringExtension.class)` and `@ContextConfiguration`) and without `@CamelSpringBootTest` does
++not run the Camel test execution listener, but its `CamelContext` is still started before its test methods, also when
++its Spring context was already loaded and cached before the nested class ran. `@UseAdviceWith` on such a nested class is
++respected as well: its `CamelContext` is not started, also when a test method of the enclosing class ran first or the
++Spring context is loaded again for a later test method, so the routes can be advised and the `CamelContext` started in
++the test, unless the `CamelContext` was already started before the nested class began, such as a cached context shared
++with the enclosing class. The other Camel annotations, such as `@MockEndpoints`, `@ExcludeRoutes`, `@DisableJmx` and
++`@ShutdownTimeout`, are not applied to such a nested class: add `@CamelSpringBootTest` to the nested class for those.
++
+ === Camel annotations need a CamelContext
+ 
+ The test fails at setup with an `IllegalStateException` when the test class has one of the annotations
+diff --git a/components/camel-test/camel-test-spring-junit5/src/main/docs/test-spring-junit5.adoc b/components/camel-test/camel-test-spring-junit5/src/main/docs/test-spring-junit5.adoc
+index 2d795432b..346efaaff 100644
+--- a/components/camel-test/camel-test-spring-junit5/src/main/docs/test-spring-junit5.adoc
++++ b/components/camel-test/camel-test-spring-junit5/src/main/docs/test-spring-junit5.adoc
+@@ -94,6 +94,16 @@ the message `Spring Boot detected`. Inject the `CamelContext` and the `ProducerT
+ when the `CamelContext` or other beans are injected as constructor parameters. To change the routes before they are
+ started, add `@UseAdviceWith` and start the `CamelContext` in the test.
+ 
++A `@Nested` class with its own Spring configuration (`@NestedTestConfiguration(OVERRIDE)` on the nested or the enclosing
++class, with `@ExtendWith(SpringExtension.class)` and `@ContextConfiguration`) and without `@CamelSpringBootTest` does
++not run the Camel test execution listener, but its `CamelContext` is still started before its test methods, also when
++its Spring context was already loaded and cached before the nested class ran. `@UseAdviceWith` on such a nested class is
++respected as well: its `CamelContext` is not started, also when a test method of the enclosing class ran first or the
++Spring context is loaded again for a later test method, so the routes can be advised and the `CamelContext` started in
++the test, unless the `CamelContext` was already started before the nested class began, such as a cached context shared
++with the enclosing class. The other Camel annotations, such as `@MockEndpoints`, `@ExcludeRoutes`, `@DisableJmx` and
++`@ShutdownTimeout`, are not applied to such a nested class: add `@CamelSpringBootTest` to the nested class for those.
++
+ === Camel annotations need a CamelContext
+ 
+ The test fails at setup with an `IllegalStateException` when the test class has one of the annotations
+diff --git a/components/camel-test/camel-test-spring-junit5/src/main/java/org/apache/camel/test/spring/junit5/CamelAnnotationsHandler.java b/components/camel-test/camel-test-spring-junit5/src/main/java/org/apache/camel/test/spring/junit5/CamelAnnotationsHandler.java
+index 4f336570c..2515264f8 100644
+--- a/components/camel-test/camel-test-spring-junit5/src/main/java/org/apache/camel/test/spring/junit5/CamelAnnotationsHandler.java
++++ b/components/camel-test/camel-test-spring-junit5/src/main/java/org/apache/camel/test/spring/junit5/CamelAnnotationsHandler.java
+@@ -514,6 +514,14 @@ public final class CamelAnnotationsHandler {
+         }
+     }
+ 
++    /**
++     * Whether the test class has {@code @UseAdviceWith} set to {@code true}, so its Camel context must not be started
++     * before the routes are advised.
++     */
++    static boolean isUseAdviceWith(Class<?> testClass) {
++        return testClass.isAnnotationPresent(UseAdviceWith.class) && testClass.getAnnotation(UseAdviceWith.class).value();
++    }
++
+     /**
+      * Handles starting of Camel contexts based on {@link UseAdviceWith} and other state in the JVM.
+      *
+@@ -524,16 +532,14 @@ public final class CamelAnnotationsHandler {
+         boolean skip = "true".equalsIgnoreCase(System.getProperty("skipStartingCamelContext"));
+         if (skip) {
+             LOGGER.info("Skipping starting CamelContext(s) as system property skipStartingCamelContext is set to be true.");
++        } else if (isUseAdviceWith(testClass)) {
++            LOGGER.info(
++                    "Skipping starting CamelContext(s) as UseAdviceWith annotation was found and isUseAdviceWith is set to true.");
++            skip = true;
+         } else if (testClass.isAnnotationPresent(UseAdviceWith.class)) {
+-            if (testClass.getAnnotation(UseAdviceWith.class).value()) {
+-                LOGGER.info(
+-                        "Skipping starting CamelContext(s) as UseAdviceWith annotation was found and isUseAdviceWith is set to true.");
+-                skip = true;
+-            } else {
+-                LOGGER.info(
+-                        "Starting CamelContext(s) as UseAdviceWith annotation was found, but isUseAdviceWith is set to false.");
+-                skip = false;
+-            }
++            LOGGER.info(
++                    "Starting CamelContext(s) as UseAdviceWith annotation was found, but isUseAdviceWith is set to false.");
++            skip = false;
+         }
+ 
+         if (!skip) {
+diff --git a/components/camel-test/camel-test-spring-junit5/src/main/java/org/apache/camel/test/spring/junit5/CamelSpringBootExecutionListener.java b/components/camel-test/camel-test-spring-junit5/src/main/java/org/apache/camel/test/spring/junit5/CamelSpringBootExecutionListener.java
+index d34cccd4f..badc13f6b 100644
+--- a/components/camel-test/camel-test-spring-junit5/src/main/java/org/apache/camel/test/spring/junit5/CamelSpringBootExecutionListener.java
++++ b/components/camel-test/camel-test-spring-junit5/src/main/java/org/apache/camel/test/spring/junit5/CamelSpringBootExecutionListener.java
+@@ -19,6 +19,8 @@ package org.apache.camel.test.spring.junit5;
+ import java.lang.annotation.Annotation;
+ import java.lang.reflect.Method;
+ import java.util.List;
++import java.util.Set;
++import java.util.concurrent.ConcurrentHashMap;
+ import java.util.stream.Collectors;
+ 
+ import org.apache.camel.spring.SpringCamelContext;
+@@ -41,6 +43,18 @@ public class CamelSpringBootExecutionListener extends AbstractTestExecutionListe
+     private static final String ATTRIBUTE_RELOADED_LISTENER
+             = CamelSpringBootExecutionListener.class.getName() + ".reloadedListener";
+ 
++    /**
++     * The test classes this listener is currently running for, recorded in {@link #beforeTestClass(TestContext)} and
++     * removed in {@link #afterTestClass(TestContext)}. {@link CamelSpringBootNestedTestExtension} checks this record
++     * instead of looking for this listener in the annotations of a test class, as only Spring itself knows whether the
++     * listener runs for a class: it does not for a nested class that overrides the configuration of the enclosing
++     * class, also when the override is declared on the enclosing class or with the
++     * {@code spring.test.enclosing.configuration} property, and it does for a subclass of a
++     * {@code @CamelSpringBootTest} base class that declares its own {@code @TestExecutionListeners}, as Spring merges
++     * the listeners of the class hierarchy.
++     */
++    private static final Set<Class<?>> TEST_CLASSES_RUNNING_LISTENER = ConcurrentHashMap.newKeySet();
++
+     /**
+      * The annotations that only have an effect on the Camel context(s) of the Spring context.
+      */
+@@ -60,6 +74,7 @@ public class CamelSpringBootExecutionListener extends AbstractTestExecutionListe
+ 
+     @Override
+     public void beforeTestClass(TestContext testContext) throws Exception {
++        TEST_CLASSES_RUNNING_LISTENER.add(testContext.getTestClass());
+         // with PER_CLASS the test instance is prepared before this callback, and preventing the start again
+         // would make every later start of the Camel context a noop
+         if (!testContext.hasAttribute(ATTRIBUTE_PREPARED)) {
+@@ -150,6 +165,25 @@ public class CamelSpringBootExecutionListener extends AbstractTestExecutionListe
+         SpringCamelContext.setNoStart(false);
+     }
+ 
++    /**
++     * Whether this listener is currently running for the test class, as recorded in
++     * {@link #beforeTestClass(TestContext)}.
++     */
++    static boolean isListenerRunningFor(Class<?> testClass) {
++        return TEST_CLASSES_RUNNING_LISTENER.contains(testClass);
++    }
++
++    /**
++     * Whether starting the Camel context is currently prevented. The no-start flag is thread-local, while the
++     * {@code skipStartingCamelContext} property is global, so a nested class that runs on another thread than the
++     * enclosing class only sees the property; allowing the start there does not allow it on the thread of the enclosing
++     * class, whose no-start flag is still set.
++     */
++    static boolean isContextStartPrevented() {
++        return SpringCamelContext.isNoStart()
++                || "true".equalsIgnoreCase(System.getProperty(PROPERTY_SKIP_STARTING_CAMEL_CONTEXT));
++    }
++
+     @Override
+     public void beforeTestMethod(TestContext testContext) throws Exception {
+         LOG.info("CamelSpringBootExecutionListener before: {}.{}", testContext.getTestClass(),
+@@ -244,6 +278,7 @@ public class CamelSpringBootExecutionListener extends AbstractTestExecutionListe
+ 
+     @Override
+     public void afterTestClass(TestContext testContext) throws Exception {
++        TEST_CLASSES_RUNNING_LISTENER.remove(testContext.getTestClass());
+         // the test instance may never have been prepared, such as when a static BeforeAll method or the injection of
+         // constructor parameters fails, and then the start is still prevented. When this happens with PER_CLASS then this
+         // callback is not called, and CamelSpringBootPreConstructExtension does the same.
+diff --git a/components/camel-test/camel-test-spring-junit5/src/main/java/org/apache/camel/test/spring/junit5/CamelSpringBootNestedTestExtension.java b/components/camel-test/camel-test-spring-junit5/src/main/java/org/apache/camel/test/spring/junit5/CamelSpringBootNestedTestExtension.java
+new file mode 100644
+index 000000000..5c6c1fe1c
+--- /dev/null
++++ b/components/camel-test/camel-test-spring-junit5/src/main/java/org/apache/camel/test/spring/junit5/CamelSpringBootNestedTestExtension.java
+@@ -0,0 +1,163 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.camel.test.spring.junit5;
++
++import java.util.Set;
++import java.util.concurrent.ConcurrentHashMap;
++
++import org.junit.jupiter.api.extension.AfterAllCallback;
++import org.junit.jupiter.api.extension.BeforeAllCallback;
++import org.junit.jupiter.api.extension.BeforeEachCallback;
++import org.junit.jupiter.api.extension.ExtensionContext;
++import org.junit.jupiter.api.extension.ExtensionContext.Namespace;
++import org.junit.jupiter.api.extension.TestInstanceFactoryContext;
++import org.junit.jupiter.api.extension.TestInstancePreConstructCallback;
++import org.springframework.context.ConfigurableApplicationContext;
++import org.springframework.core.annotation.AnnotatedElementUtils;
++import org.springframework.test.context.BootstrapWith;
++import org.springframework.test.context.ContextConfiguration;
++import org.springframework.test.context.ContextHierarchy;
++import org.springframework.test.context.junit.jupiter.SpringExtension;
++
++/**
++ * Allows the Camel context of a nested test class to be started when that class does not run
++ * {@link CamelSpringBootExecutionListener}, such as a {@code @Nested} class with its own Spring configuration
++ * ({@code @NestedTestConfiguration(OVERRIDE)}) and without {@code @CamelSpringBootTest}. JUnit extensions are inherited
++ * by nested classes even then, while Spring test execution listeners are not, so without this extension the start
++ * prevented by the enclosing class would only be allowed again after the nested class has run, and the Camel context of
++ * the nested class would never be started.
++ * <p>
++ * This extension must run after {@code SpringExtension}, as {@code @CamelSpringBootTest} registers it, so that
++ * {@link CamelSpringBootExecutionListener#beforeTestClass} has recorded the test classes the listener runs for.
++ * <p>
++ * {@code @UseAdviceWith} on such a nested class is respected as well: the start is kept prevented while its Spring
++ * context is loaded, also when it was not prevented when the nested class began, such as when a test method of the
++ * enclosing class ran first, and when the context is loaded again for a later test method, such as with
++ * {@code @DirtiesContext}. The other Camel annotations still need {@code @CamelSpringBootTest} on the nested class.
++ */
++class CamelSpringBootNestedTestExtension
++        implements BeforeAllCallback, BeforeEachCallback, AfterAllCallback, TestInstancePreConstructCallback {
++
++    private static final Namespace NAMESPACE = Namespace.create(CamelSpringBootNestedTestExtension.class);
++
++    /**
++     * The nested test classes this extension takes care of, recorded in {@code beforeAll} or {@code beforeEach} and
++     * removed in {@code afterAll}.
++     */
++    private static final Set<Class<?>> TEST_CLASSES_TAKEN_CARE_OF = ConcurrentHashMap.newKeySet();
++
++    @Override
++    public ExtensionContextScope getTestInstantiationExtensionContextScope(ExtensionContext rootContext) {
++        // the same as SpringExtension
++        return ExtensionContextScope.TEST_METHOD;
++    }
++
++    @Override
++    public void preConstructTestInstance(TestInstanceFactoryContext factoryContext, ExtensionContext context) {
++        // the Spring context may be loaded to resolve the constructor parameters, or to prepare the test instance, and
++        // for a nested class with @UseAdviceWith that does not run the listener it must be loaded while the start is
++        // prevented, also when the context is loaded again for a later test method, such as with @DirtiesContext;
++        // beforeAll alone is too late for a PER_CLASS nested class, whose instance is created before it
++        Class<?> testClass = context.getRequiredTestClass();
++        if (CamelSpringBootExecutionListener.isListenerRunningFor(testClass)
++                || !CamelAnnotationsHandler.isUseAdviceWith(testClass) || !hasSpringConfiguration(testClass)) {
++            return;
++        }
++        // when the constructor fails then JUnit calls no afterAll callback, but it closes the store
++        context.getStore(NAMESPACE).put(testClass,
++                (AutoCloseable) CamelSpringBootExecutionListener::allowContextStart);
++        CamelSpringBootExecutionListener.preventContextStart();
++    }
++
++    @Override
++    public void beforeAll(ExtensionContext extensionContext) throws Exception {
++        Class<?> testClass = extensionContext.getRequiredTestClass();
++        if (CamelSpringBootExecutionListener.isListenerRunningFor(testClass)) {
++            return;
++        }
++        if (CamelAnnotationsHandler.isUseAdviceWith(testClass) && hasSpringConfiguration(testClass)) {
++            // keep the start prevented while the nested class loads its Spring context, also when it was not prevented
++            // when the nested class began, such as when a test method of the enclosing class or a sibling nested
++            // class ran first; the context is not loaded here, so that a BeforeAll method can still prepare what
++            // loading it needs, and beforeEach allows the start again without starting the Camel context
++            TEST_CLASSES_TAKEN_CARE_OF.add(testClass);
++            CamelSpringBootExecutionListener.preventContextStart();
++            return;
++        }
++        if (!CamelSpringBootExecutionListener.isContextStartPrevented()) {
++            return;
++        }
++        if (!hasSpringConfiguration(testClass)) {
++            // a nested class without its own Spring configuration has no Camel context to start, and loading a
++            // Spring context for it here could fail where the test itself needs none
++            CamelSpringBootExecutionListener.allowContextStart();
++            return;
++        }
++        TEST_CLASSES_TAKEN_CARE_OF.add(testClass);
++        // before the nested class loads its Spring context, such as for the injection of a static BeforeAll method,
++        // so its Camel context is started when the Spring context is refreshed, as it would be without the enclosing
++        // class; the context is not loaded here, so that a BeforeAll method can still prepare what loading it needs
++        CamelSpringBootExecutionListener.allowContextStart();
++        if (extensionContext.getTestInstance().isPresent()) {
++            // with PER_CLASS the test instance is prepared, and its Spring context loaded, before the BeforeAll
++            // callbacks run, while the start was still prevented, and then allowing the start alone does not start
++            // the Camel context
++            ConfigurableApplicationContext context
++                    = (ConfigurableApplicationContext) SpringExtension.getApplicationContext(extensionContext);
++            CamelAnnotationsHandler.handleCamelContextStartup(context, testClass);
++        }
++    }
++
++    @Override
++    public void beforeEach(ExtensionContext extensionContext) throws Exception {
++        Class<?> testClass = extensionContext.getRequiredTestClass();
++        if (CamelSpringBootExecutionListener.isListenerRunningFor(testClass) || !hasSpringConfiguration(testClass)
++                || (!TEST_CLASSES_TAKEN_CARE_OF.contains(testClass)
++                        && !CamelSpringBootExecutionListener.isContextStartPrevented())) {
++            return;
++        }
++        // the Spring context may already have been loaded while the start was prevented, such as by a test execution
++        // listener that loads it in beforeTestClass (@Sql with BEFORE_TEST_CLASS) or as the cached context of the
++        // enclosing class, and then it is not refreshed again and allowing the start in beforeAll alone does not start
++        // the Camel context; the test instance is prepared by now, so the context is loaded and starting the Camel
++        // context here, unless @UseAdviceWith is set, is before the BeforeEach methods
++        TEST_CLASSES_TAKEN_CARE_OF.add(testClass);
++        ConfigurableApplicationContext context;
++        try {
++            context = (ConfigurableApplicationContext) SpringExtension.getApplicationContext(extensionContext);
++        } finally {
++            // also when this fails, as otherwise the Camel context of later test classes may not be started
++            CamelSpringBootExecutionListener.allowContextStart();
++        }
++        CamelAnnotationsHandler.handleCamelContextStartup(context, testClass);
++    }
++
++    @Override
++    public void afterAll(ExtensionContext extensionContext) {
++        if (TEST_CLASSES_TAKEN_CARE_OF.remove(extensionContext.getRequiredTestClass())) {
++            // also when no test method ran, such as when all of them are disabled, and the start is still prevented
++            // for @UseAdviceWith
++            CamelSpringBootExecutionListener.allowContextStart();
++        }
++    }
++
++    private static boolean hasSpringConfiguration(Class<?> testClass) {
++        return AnnotatedElementUtils.hasAnnotation(testClass, ContextConfiguration.class)
++                || AnnotatedElementUtils.hasAnnotation(testClass, ContextHierarchy.class)
++                || AnnotatedElementUtils.hasAnnotation(testClass, BootstrapWith.class);
++    }
++}
+diff --git a/components/camel-test/camel-test-spring-junit5/src/main/java/org/apache/camel/test/spring/junit5/CamelSpringBootTest.java b/components/camel-test/camel-test-spring-junit5/src/main/java/org/apache/camel/test/spring/junit5/CamelSpringBootTest.java
+index 617c42d9a..74b66a710 100644
+--- a/components/camel-test/camel-test-spring-junit5/src/main/java/org/apache/camel/test/spring/junit5/CamelSpringBootTest.java
++++ b/components/camel-test/camel-test-spring-junit5/src/main/java/org/apache/camel/test/spring/junit5/CamelSpringBootTest.java
+@@ -32,7 +32,9 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
+ @Documented
+ @Retention(RetentionPolicy.RUNTIME)
+ @Target({ ElementType.TYPE })
+-@ExtendWith({ CamelSpringBootPreConstructExtension.class, SpringExtension.class })
++@ExtendWith({
++        CamelSpringBootPreConstructExtension.class, SpringExtension.class,
++        CamelSpringBootNestedTestExtension.class })
+ @TestExecutionListeners(value = {
+         CamelSpringTestContextLoaderTestExecutionListener.class,
+         CamelSpringBootExecutionListener.class,
+diff --git a/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOuterOverrideTest.java b/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOuterOverrideTest.java
+new file mode 100644
+index 000000000..654ef3d2c
+--- /dev/null
++++ b/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOuterOverrideTest.java
+@@ -0,0 +1,73 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.camel.test.issues;
++
++import org.apache.camel.CamelContext;
++import org.apache.camel.ServiceStatus;
++import org.apache.camel.test.spring.junit5.CamelSpringBootTest;
++import org.junit.jupiter.api.BeforeAll;
++import org.junit.jupiter.api.Nested;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.extension.ExtendWith;
++import org.junit.jupiter.api.parallel.Isolated;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.context.annotation.Configuration;
++import org.springframework.test.annotation.DirtiesContext;
++import org.springframework.test.context.ContextConfiguration;
++import org.springframework.test.context.NestedTestConfiguration;
++import org.springframework.test.context.junit.jupiter.SpringExtension;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++/**
++ * {@code @NestedTestConfiguration(OVERRIDE)} on the enclosing class also stops the nested class from inheriting its
++ * Spring configuration, including the Camel test execution listener, so the CamelContext of the nested class must be
++ * allowed to start as with {@code OVERRIDE} on the nested class itself (CAMEL-29112).
++ */
++@Isolated("The no-start flag is thread-local and the skip property is global state")
++@CamelSpringBootTest
++@NestedTestConfiguration(NestedTestConfiguration.EnclosingConfiguration.OVERRIDE)
++@ContextConfiguration(classes = CamelSpringBootTestConfiguration.class)
++public class CamelSpringBootTestNestedOuterOverrideTest {
++
++    @Nested
++    @ExtendWith(SpringExtension.class)
++    @ContextConfiguration(classes = NestedConfiguration.class)
++    @DirtiesContext
++    class OverrideConfiguration {
++
++        @Autowired
++        private CamelContext camelContext;
++
++        @BeforeAll
++        public static void startedInBeforeAll(@Autowired CamelContext context) {
++            assertTrue(context.isStarted(), "CamelContext must be started when the nested Spring context is loaded");
++        }
++
++        @Test
++        public void testContextStarted() throws Exception {
++            assertEquals(ServiceStatus.Started, camelContext.getStatus());
++
++            camelContext.createProducerTemplate().sendBody("direct:start", "Hello");
++        }
++    }
++
++    @Configuration
++    static class NestedConfiguration extends CamelSpringBootTestConfiguration {
++    }
++}
+diff --git a/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideAdviceWithAfterEnclosingTestTest.java b/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideAdviceWithAfterEnclosingTestTest.java
+new file mode 100644
+index 000000000..8803220bc
+--- /dev/null
++++ b/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideAdviceWithAfterEnclosingTestTest.java
+@@ -0,0 +1,123 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.camel.test.issues;
++
++import org.apache.camel.CamelContext;
++import org.apache.camel.ServiceStatus;
++import org.apache.camel.builder.AdviceWith;
++import org.apache.camel.component.mock.MockEndpoint;
++import org.apache.camel.test.spring.junit5.CamelSpringBootTest;
++import org.apache.camel.test.spring.junit5.UseAdviceWith;
++import org.junit.jupiter.api.BeforeAll;
++import org.junit.jupiter.api.ClassOrderer;
++import org.junit.jupiter.api.MethodOrderer;
++import org.junit.jupiter.api.Nested;
++import org.junit.jupiter.api.Order;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.TestClassOrder;
++import org.junit.jupiter.api.TestMethodOrder;
++import org.junit.jupiter.api.extension.ExtendWith;
++import org.junit.jupiter.api.parallel.Isolated;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.context.annotation.Bean;
++import org.springframework.context.annotation.Configuration;
++import org.springframework.test.annotation.DirtiesContext;
++import org.springframework.test.context.ContextConfiguration;
++import org.springframework.test.context.NestedTestConfiguration;
++import org.springframework.test.context.junit.jupiter.SpringExtension;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++/**
++ * {@code @UseAdviceWith} on a nested class with its own Spring configuration, without {@code @CamelSpringBootTest},
++ * must also be respected when the start is no longer prevented when the nested class begins, such as when a test method
++ * of the enclosing class ran first and allowed it again. The nested Spring context must not be loaded before the
++ * {@code @BeforeAll} methods of the nested class either, so that they can still prepare what loading it needs
++ * (CAMEL-29112).
++ */
++@Isolated("The no-start flag is thread-local and the skip property is global state")
++@CamelSpringBootTest
++@ContextConfiguration(classes = CamelSpringBootTestConfiguration.class)
++@TestClassOrder(ClassOrderer.OrderAnnotation.class)
++@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
++@DirtiesContext
++public class CamelSpringBootTestNestedOverrideAdviceWithAfterEnclosingTestTest {
++
++    private static boolean enclosingTestRan;
++    private static boolean preparedInBeforeAll;
++    private static boolean preparedWhenContextLoaded;
++
++    @Autowired
++    private CamelContext camelContext;
++
++    @Test
++    @Order(1)
++    public void testEnclosing() {
++        assertEquals(ServiceStatus.Started, camelContext.getStatus());
++        enclosingTestRan = true;
++    }
++
++    @Nested
++    @Order(2)
++    @NestedTestConfiguration(NestedTestConfiguration.EnclosingConfiguration.OVERRIDE)
++    @ExtendWith(SpringExtension.class)
++    @ContextConfiguration(classes = NestedConfiguration.class)
++    @UseAdviceWith
++    @DirtiesContext
++    class OverrideConfiguration {
++
++        @Autowired
++        private CamelContext camelContext;
++
++        @BeforeAll
++        public static void prepare() {
++            assertTrue(enclosingTestRan, "The test method of the enclosing class must run first");
++            preparedInBeforeAll = true;
++        }
++
++        @Test
++        public void testAdviseAndStart() throws Exception {
++            assertTrue(preparedWhenContextLoaded,
++                    "The nested Spring context must not be loaded before the @BeforeAll methods");
++            assertFalse(camelContext.isStarted(), "CamelContext must not be started when @UseAdviceWith is set");
++
++            AdviceWith.adviceWith(camelContext, "myRoute", a -> a.weaveAddLast().to("mock:advised"));
++            camelContext.start();
++
++            assertEquals(ServiceStatus.Started, camelContext.getStatus());
++
++            MockEndpoint mock = camelContext.getEndpoint("mock:advised", MockEndpoint.class);
++            mock.expectedBodiesReceived("Hello");
++
++            camelContext.createProducerTemplate().sendBody("direct:start", "Hello");
++
++            MockEndpoint.assertIsSatisfied(camelContext);
++        }
++    }
++
++    @Configuration
++    static class NestedConfiguration extends CamelSpringBootTestConfiguration {
++
++        @Bean
++        Object nestedMarker() {
++            preparedWhenContextLoaded = preparedInBeforeAll;
++            return new Object();
++        }
++    }
++}
+diff --git a/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideAdviceWithDirtiesContextTest.java b/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideAdviceWithDirtiesContextTest.java
+new file mode 100644
+index 000000000..f55b68eed
+--- /dev/null
++++ b/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideAdviceWithDirtiesContextTest.java
+@@ -0,0 +1,96 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.camel.test.issues;
++
++import org.apache.camel.CamelContext;
++import org.apache.camel.ServiceStatus;
++import org.apache.camel.builder.AdviceWith;
++import org.apache.camel.component.mock.MockEndpoint;
++import org.apache.camel.test.spring.junit5.CamelSpringBootTest;
++import org.apache.camel.test.spring.junit5.UseAdviceWith;
++import org.junit.jupiter.api.MethodOrderer;
++import org.junit.jupiter.api.Nested;
++import org.junit.jupiter.api.Order;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.TestMethodOrder;
++import org.junit.jupiter.api.extension.ExtendWith;
++import org.junit.jupiter.api.parallel.Isolated;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.context.annotation.Configuration;
++import org.springframework.test.annotation.DirtiesContext;
++import org.springframework.test.context.ContextConfiguration;
++import org.springframework.test.context.NestedTestConfiguration;
++import org.springframework.test.context.junit.jupiter.SpringExtension;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++
++/**
++ * {@code @UseAdviceWith} on a nested class with its own Spring configuration, without {@code @CamelSpringBootTest},
++ * must also be respected when the Spring context is loaded again for a later test method, such as with
++ * {@code @DirtiesContext(classMode = AFTER_EACH_TEST_METHOD)} (CAMEL-29112).
++ */
++@Isolated("The no-start flag is thread-local and the skip property is global state")
++@CamelSpringBootTest
++@ContextConfiguration(classes = CamelSpringBootTestConfiguration.class)
++public class CamelSpringBootTestNestedOverrideAdviceWithDirtiesContextTest {
++
++    @Nested
++    @NestedTestConfiguration(NestedTestConfiguration.EnclosingConfiguration.OVERRIDE)
++    @ExtendWith(SpringExtension.class)
++    @ContextConfiguration(classes = NestedConfiguration.class)
++    @UseAdviceWith
++    @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
++    @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
++    class OverrideConfiguration {
++
++        @Autowired
++        private CamelContext camelContext;
++
++        @Test
++        @Order(1)
++        public void testAdviseAndStartFirst() throws Exception {
++            adviseAndStart();
++        }
++
++        @Test
++        @Order(2)
++        public void testAdviseAndStartSecond() throws Exception {
++            adviseAndStart();
++        }
++
++        private void adviseAndStart() throws Exception {
++            assertFalse(camelContext.isStarted(), "CamelContext must not be started when @UseAdviceWith is set");
++
++            AdviceWith.adviceWith(camelContext, "myRoute", a -> a.weaveAddLast().to("mock:advised"));
++            camelContext.start();
++
++            assertEquals(ServiceStatus.Started, camelContext.getStatus());
++
++            MockEndpoint mock = camelContext.getEndpoint("mock:advised", MockEndpoint.class);
++            mock.expectedBodiesReceived("Hello");
++
++            camelContext.createProducerTemplate().sendBody("direct:start", "Hello");
++
++            MockEndpoint.assertIsSatisfied(camelContext);
++        }
++    }
++
++    @Configuration
++    static class NestedConfiguration extends CamelSpringBootTestConfiguration {
++    }
++}
+diff --git a/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideAdviceWithTest.java b/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideAdviceWithTest.java
+new file mode 100644
+index 000000000..208ce6e65
+--- /dev/null
++++ b/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideAdviceWithTest.java
+@@ -0,0 +1,87 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.camel.test.issues;
++
++import org.apache.camel.CamelContext;
++import org.apache.camel.ServiceStatus;
++import org.apache.camel.builder.AdviceWith;
++import org.apache.camel.component.mock.MockEndpoint;
++import org.apache.camel.test.spring.junit5.CamelSpringBootTest;
++import org.apache.camel.test.spring.junit5.UseAdviceWith;
++import org.junit.jupiter.api.BeforeAll;
++import org.junit.jupiter.api.Nested;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.extension.ExtendWith;
++import org.junit.jupiter.api.parallel.Isolated;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.context.annotation.Configuration;
++import org.springframework.test.annotation.DirtiesContext;
++import org.springframework.test.context.ContextConfiguration;
++import org.springframework.test.context.NestedTestConfiguration;
++import org.springframework.test.context.junit.jupiter.SpringExtension;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++
++/**
++ * {@code @UseAdviceWith} on a nested class with its own Spring configuration, without {@code @CamelSpringBootTest},
++ * must keep its CamelContext from being started with the default per-method lifecycle as it does with
++ * {@code PER_CLASS}, so that the routes can be advised before the CamelContext is started by hand (CAMEL-29112).
++ */
++@Isolated("The no-start flag is thread-local and the skip property is global state")
++@CamelSpringBootTest
++@ContextConfiguration(classes = CamelSpringBootTestConfiguration.class)
++public class CamelSpringBootTestNestedOverrideAdviceWithTest {
++
++    @Nested
++    @NestedTestConfiguration(NestedTestConfiguration.EnclosingConfiguration.OVERRIDE)
++    @ExtendWith(SpringExtension.class)
++    @ContextConfiguration(classes = NestedConfiguration.class)
++    @UseAdviceWith
++    @DirtiesContext
++    class OverrideConfiguration {
++
++        @Autowired
++        private CamelContext camelContext;
++
++        @BeforeAll
++        public static void notStartedInBeforeAll(@Autowired CamelContext context) {
++            assertFalse(context.isStarted(), "CamelContext must not be started when @UseAdviceWith is set");
++        }
++
++        @Test
++        public void testAdviseAndStart() throws Exception {
++            assertFalse(camelContext.isStarted());
++
++            AdviceWith.adviceWith(camelContext, "myRoute", a -> a.weaveAddLast().to("mock:advised"));
++            camelContext.start();
++
++            assertEquals(ServiceStatus.Started, camelContext.getStatus());
++
++            MockEndpoint mock = camelContext.getEndpoint("mock:advised", MockEndpoint.class);
++            mock.expectedBodiesReceived("Hello");
++
++            camelContext.createProducerTemplate().sendBody("direct:start", "Hello");
++
++            MockEndpoint.assertIsSatisfied(camelContext);
++        }
++    }
++
++    @Configuration
++    static class NestedConfiguration extends CamelSpringBootTestConfiguration {
++    }
++}
+diff --git a/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideCachedContextTest.java b/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideCachedContextTest.java
+new file mode 100644
+index 000000000..fb83db1cd
+--- /dev/null
++++ b/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideCachedContextTest.java
+@@ -0,0 +1,71 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.camel.test.issues;
++
++import org.apache.camel.CamelContext;
++import org.apache.camel.ServiceStatus;
++import org.apache.camel.test.spring.junit5.CamelSpringBootTest;
++import org.junit.jupiter.api.BeforeAll;
++import org.junit.jupiter.api.Nested;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.extension.ExtendWith;
++import org.junit.jupiter.api.parallel.Isolated;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.test.annotation.DirtiesContext;
++import org.springframework.test.context.ContextConfiguration;
++import org.springframework.test.context.NestedTestConfiguration;
++import org.springframework.test.context.junit.jupiter.SpringExtension;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++
++/**
++ * The Spring context of the nested class is already loaded, and cached, before the nested class runs, as the static
++ * {@code @BeforeAll} method of the enclosing class loads it while the start of its CamelContext is still prevented, and
++ * the nested class declares the same configuration (CAMEL-29112). Allowing the start again is then not enough, as the
++ * cached context is not refreshed again, so the CamelContext must also be started. A test execution listener that loads
++ * the context of the nested class before the nested class runs, such as {@code @Sql} with {@code BEFORE_TEST_CLASS},
++ * has the same effect.
++ */
++@Isolated("The no-start flag is thread-local and the skip property is global state")
++@CamelSpringBootTest
++@ContextConfiguration(classes = CamelSpringBootTestConfiguration.class)
++public class CamelSpringBootTestNestedOverrideCachedContextTest {
++
++    @BeforeAll
++    public static void loadContextBeforeNestedClass(@Autowired CamelContext context) {
++        assertFalse(context.isStarted(), "CamelContext must not be started before the Camel annotations are applied");
++    }
++
++    @Nested
++    @NestedTestConfiguration(NestedTestConfiguration.EnclosingConfiguration.OVERRIDE)
++    @ExtendWith(SpringExtension.class)
++    @ContextConfiguration(classes = CamelSpringBootTestConfiguration.class)
++    @DirtiesContext
++    class OverrideConfiguration {
++
++        @Autowired
++        private CamelContext camelContext;
++
++        @Test
++        public void testContextStarted() throws Exception {
++            assertEquals(ServiceStatus.Started, camelContext.getStatus());
++
++            camelContext.createProducerTemplate().sendBody("direct:start", "Hello");
++        }
++    }
++}
+diff --git a/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideCamelSpringBootTestTest.java b/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideCamelSpringBootTestTest.java
+new file mode 100644
+index 000000000..df29eb867
+--- /dev/null
++++ b/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideCamelSpringBootTestTest.java
+@@ -0,0 +1,73 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.camel.test.issues;
++
++import org.apache.camel.CamelContext;
++import org.apache.camel.ServiceStatus;
++import org.apache.camel.component.mock.MockEndpoint;
++import org.apache.camel.test.spring.junit5.CamelSpringBootTest;
++import org.apache.camel.test.spring.junit5.MockEndpoints;
++import org.junit.jupiter.api.Nested;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.parallel.Isolated;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.context.annotation.Configuration;
++import org.springframework.test.annotation.DirtiesContext;
++import org.springframework.test.context.ContextConfiguration;
++import org.springframework.test.context.NestedTestConfiguration;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++
++/**
++ * A nested class with its own Spring configuration and {@code @CamelSpringBootTest} on it, the workaround named in the
++ * ticket, runs the Camel listener for the nested class, so the Camel annotations such as {@code @MockEndpoints} are
++ * applied and the CamelContext is started (CAMEL-29112).
++ */
++@Isolated("The no-start flag is thread-local and the skip property is global state")
++@CamelSpringBootTest
++@ContextConfiguration(classes = CamelSpringBootTestConfiguration.class)
++public class CamelSpringBootTestNestedOverrideCamelSpringBootTestTest {
++
++    @Nested
++    @NestedTestConfiguration(NestedTestConfiguration.EnclosingConfiguration.OVERRIDE)
++    @CamelSpringBootTest
++    @ContextConfiguration(classes = NestedConfiguration.class)
++    @MockEndpoints("log:*")
++    @DirtiesContext
++    class OverrideConfiguration {
++
++        @Autowired
++        private CamelContext camelContext;
++
++        @Test
++        public void testContextStartedAndEndpointsMocked() throws Exception {
++            assertEquals(ServiceStatus.Started, camelContext.getStatus());
++
++            MockEndpoint.resetMocks(camelContext);
++            MockEndpoint mock = camelContext.getEndpoint("mock:log:out", MockEndpoint.class);
++            mock.expectedBodiesReceived("Hello");
++
++            camelContext.createProducerTemplate().sendBody("direct:start", "Hello");
++
++            MockEndpoint.assertIsSatisfied(camelContext);
++        }
++    }
++
++    @Configuration
++    static class NestedConfiguration extends CamelSpringBootTestConfiguration {
++    }
++}
+diff --git a/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideNoBeforeAllTest.java b/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideNoBeforeAllTest.java
+new file mode 100644
+index 000000000..88daeb241
+--- /dev/null
++++ b/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideNoBeforeAllTest.java
+@@ -0,0 +1,66 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.camel.test.issues;
++
++import org.apache.camel.CamelContext;
++import org.apache.camel.ServiceStatus;
++import org.apache.camel.test.spring.junit5.CamelSpringBootTest;
++import org.junit.jupiter.api.Nested;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.extension.ExtendWith;
++import org.junit.jupiter.api.parallel.Isolated;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.context.annotation.Configuration;
++import org.springframework.test.annotation.DirtiesContext;
++import org.springframework.test.context.ContextConfiguration;
++import org.springframework.test.context.NestedTestConfiguration;
++import org.springframework.test.context.junit.jupiter.SpringExtension;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++
++/**
++ * The shape of CAMEL-29112 without a {@code @BeforeAll} method: the outer class only groups the nested class, so no
++ * test instance of it is prepared before the nested class runs and nothing allows the CamelContext of the nested class
++ * with its own Spring configuration to be started.
++ */
++@Isolated("The no-start flag is thread-local and the skip property is global state")
++@CamelSpringBootTest
++@ContextConfiguration(classes = CamelSpringBootTestConfiguration.class)
++public class CamelSpringBootTestNestedOverrideNoBeforeAllTest {
++
++    @Nested
++    @NestedTestConfiguration(NestedTestConfiguration.EnclosingConfiguration.OVERRIDE)
++    @ExtendWith(SpringExtension.class)
++    @ContextConfiguration(classes = NestedConfiguration.class)
++    @DirtiesContext
++    class OverrideConfiguration {
++
++        @Autowired
++        private CamelContext camelContext;
++
++        @Test
++        public void testContextStarted() throws Exception {
++            assertEquals(ServiceStatus.Started, camelContext.getStatus());
++
++            camelContext.createProducerTemplate().sendBody("direct:start", "Hello");
++        }
++    }
++
++    @Configuration
++    static class NestedConfiguration extends CamelSpringBootTestConfiguration {
++    }
++}
+diff --git a/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverridePerClassTest.java b/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverridePerClassTest.java
+new file mode 100644
+index 000000000..94260e133
+--- /dev/null
++++ b/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverridePerClassTest.java
+@@ -0,0 +1,75 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.camel.test.issues;
++
++import org.apache.camel.CamelContext;
++import org.apache.camel.ServiceStatus;
++import org.apache.camel.test.spring.junit5.CamelSpringBootTest;
++import org.junit.jupiter.api.BeforeAll;
++import org.junit.jupiter.api.Nested;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.TestInstance;
++import org.junit.jupiter.api.extension.ExtendWith;
++import org.junit.jupiter.api.parallel.Isolated;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.context.annotation.Configuration;
++import org.springframework.test.annotation.DirtiesContext;
++import org.springframework.test.context.ContextConfiguration;
++import org.springframework.test.context.NestedTestConfiguration;
++import org.springframework.test.context.junit.jupiter.SpringExtension;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++/**
++ * A {@code PER_CLASS} nested class with its own Spring configuration is prepared, and its Spring context loaded, before
++ * the {@code BeforeAll} callbacks run, while the start of its CamelContext is still prevented by the enclosing class
++ * (CAMEL-29112). Allowing the start again is then not enough, the CamelContext must also be started.
++ */
++@Isolated("The no-start flag is thread-local and the skip property is global state")
++@CamelSpringBootTest
++@ContextConfiguration(classes = CamelSpringBootTestConfiguration.class)
++public class CamelSpringBootTestNestedOverridePerClassTest {
++
++    @Nested
++    @TestInstance(TestInstance.Lifecycle.PER_CLASS)
++    @NestedTestConfiguration(NestedTestConfiguration.EnclosingConfiguration.OVERRIDE)
++    @ExtendWith(SpringExtension.class)
++    @ContextConfiguration(classes = NestedConfiguration.class)
++    @DirtiesContext
++    class OverrideConfiguration {
++
++        @Autowired
++        private CamelContext camelContext;
++
++        @BeforeAll
++        public void startedInBeforeAll() {
++            assertTrue(camelContext.isStarted(), "CamelContext must be started before the nested @BeforeAll method");
++        }
++
++        @Test
++        public void testContextStarted() throws Exception {
++            assertEquals(ServiceStatus.Started, camelContext.getStatus());
++
++            camelContext.createProducerTemplate().sendBody("direct:start", "Hello");
++        }
++    }
++
++    @Configuration
++    static class NestedConfiguration extends CamelSpringBootTestConfiguration {
++    }
++}
+diff --git a/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideTest.java b/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideTest.java
+new file mode 100644
+index 000000000..43f1949e2
+--- /dev/null
++++ b/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideTest.java
+@@ -0,0 +1,91 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.camel.test.issues;
++
++import org.apache.camel.CamelContext;
++import org.apache.camel.ServiceStatus;
++import org.apache.camel.test.spring.junit5.CamelSpringBootTest;
++import org.junit.jupiter.api.BeforeAll;
++import org.junit.jupiter.api.ClassOrderer;
++import org.junit.jupiter.api.Nested;
++import org.junit.jupiter.api.Order;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.TestClassOrder;
++import org.junit.jupiter.api.extension.ExtendWith;
++import org.junit.jupiter.api.parallel.Isolated;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.context.annotation.Configuration;
++import org.springframework.test.annotation.DirtiesContext;
++import org.springframework.test.context.ContextConfiguration;
++import org.springframework.test.context.NestedTestConfiguration;
++import org.springframework.test.context.junit.jupiter.SpringExtension;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++/**
++ * The outer class only groups nested classes, so no test instance of it is prepared before the nested class runs and
++ * nothing allows the CamelContext of a nested class with its own Spring configuration to be started (CAMEL-29112).
++ */
++@Isolated("The no-start flag is thread-local and the skip property is global state")
++@CamelSpringBootTest
++@ContextConfiguration(classes = CamelSpringBootTestConfiguration.class)
++@TestClassOrder(ClassOrderer.OrderAnnotation.class)
++public class CamelSpringBootTestNestedOverrideTest {
++
++    @Nested
++    @Order(1)
++    @NestedTestConfiguration(NestedTestConfiguration.EnclosingConfiguration.OVERRIDE)
++    @ExtendWith(SpringExtension.class)
++    @ContextConfiguration(classes = NestedConfiguration.class)
++    @DirtiesContext
++    class OverrideConfiguration {
++
++        @Autowired
++        private CamelContext camelContext;
++
++        @BeforeAll
++        public static void startedInBeforeAll(@Autowired CamelContext context) {
++            assertTrue(context.isStarted(), "CamelContext must be started when the nested Spring context is loaded");
++        }
++
++        @Test
++        public void testContextStarted() throws Exception {
++            assertEquals(ServiceStatus.Started, camelContext.getStatus());
++
++            camelContext.createProducerTemplate().sendBody("direct:start", "Hello");
++        }
++    }
++
++    @Nested
++    @Order(2)
++    @DirtiesContext
++    class InheritConfiguration {
++
++        @Autowired
++        private CamelContext camelContext;
++
++        @Test
++        public void testContextStarted() {
++            assertEquals(ServiceStatus.Started, camelContext.getStatus());
++        }
++    }
++
++    @Configuration
++    static class NestedConfiguration extends CamelSpringBootTestConfiguration {
++    }
++}
+diff --git a/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestSubclassListenersTest.java b/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestSubclassListenersTest.java
+new file mode 100644
+index 000000000..8bf218afb
+--- /dev/null
++++ b/components/camel-test/camel-test-spring-junit5/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestSubclassListenersTest.java
+@@ -0,0 +1,74 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.camel.test.issues;
++
++import org.apache.camel.CamelContext;
++import org.apache.camel.ServiceStatus;
++import org.apache.camel.component.mock.MockEndpoint;
++import org.apache.camel.test.spring.junit5.CamelSpringBootTest;
++import org.apache.camel.test.spring.junit5.MockEndpoints;
++import org.junit.jupiter.api.BeforeAll;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.parallel.Isolated;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.test.annotation.DirtiesContext;
++import org.springframework.test.context.ContextConfiguration;
++import org.springframework.test.context.TestExecutionListeners;
++import org.springframework.test.context.support.DependencyInjectionTestExecutionListener;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++
++/**
++ * A subclass of a {@code @CamelSpringBootTest} base class that declares its own {@code @TestExecutionListeners} still
++ * runs the Camel listener, as Spring merges the listeners of the class hierarchy, so a Spring context loaded by a
++ * static {@code @BeforeAll} method must not start the CamelContext before the Camel annotations are applied
++ * (CAMEL-29112).
++ */
++@Isolated("The no-start flag is thread-local and the skip property is global state")
++@TestExecutionListeners(DependencyInjectionTestExecutionListener.class)
++@DirtiesContext
++public class CamelSpringBootTestSubclassListenersTest extends CamelSpringBootTestSubclassListenersBase {
++
++    @Autowired
++    private CamelContext camelContext;
++
++    @BeforeAll
++    public static void notStartedBeforePrepared(@Autowired CamelContext context) {
++        assertFalse(context.isStarted(),
++                "CamelContext must not be started before the Camel annotations are applied");
++    }
++
++    @Test
++    public void testContextStartedAndEndpointsMocked() throws Exception {
++        assertEquals(ServiceStatus.Started, camelContext.getStatus());
++
++        MockEndpoint.resetMocks(camelContext);
++        MockEndpoint mock = camelContext.getEndpoint("mock:log:out", MockEndpoint.class);
++        mock.expectedBodiesReceived("Hello");
++
++        camelContext.createProducerTemplate().sendBody("direct:start", "Hello");
++
++        MockEndpoint.assertIsSatisfied(camelContext);
++    }
++}
++
++@CamelSpringBootTest
++@ContextConfiguration(classes = CamelSpringBootTestConfiguration.class)
++@MockEndpoints("log:*")
++abstract class CamelSpringBootTestSubclassListenersBase {
++}
+diff --git a/components/camel-test/camel-test-spring-junit6/src/main/docs/test-spring-junit6.adoc b/components/camel-test/camel-test-spring-junit6/src/main/docs/test-spring-junit6.adoc
+index 59e017b43..d381131c2 100644
+--- a/components/camel-test/camel-test-spring-junit6/src/main/docs/test-spring-junit6.adoc
++++ b/components/camel-test/camel-test-spring-junit6/src/main/docs/test-spring-junit6.adoc
+@@ -94,6 +94,16 @@ the message `Spring Boot detected`. Inject the `CamelContext` and the `ProducerT
+ when the `CamelContext` or other beans are injected as constructor parameters. To change the routes before they are
+ started, add `@UseAdviceWith` and start the `CamelContext` in the test.
+ 
++A `@Nested` class with its own Spring configuration (`@NestedTestConfiguration(OVERRIDE)` on the nested or the enclosing
++class, with `@ExtendWith(SpringExtension.class)` and `@ContextConfiguration`) and without `@CamelSpringBootTest` does
++not run the Camel test execution listener, but its `CamelContext` is still started before its test methods, also when
++its Spring context was already loaded and cached before the nested class ran. `@UseAdviceWith` on such a nested class is
++respected as well: its `CamelContext` is not started, also when a test method of the enclosing class ran first or the
++Spring context is loaded again for a later test method, so the routes can be advised and the `CamelContext` started in
++the test, unless the `CamelContext` was already started before the nested class began, such as a cached context shared
++with the enclosing class. The other Camel annotations, such as `@MockEndpoints`, `@ExcludeRoutes`, `@DisableJmx` and
++`@ShutdownTimeout`, are not applied to such a nested class: add `@CamelSpringBootTest` to the nested class for those.
++
+ === Camel annotations need a CamelContext
+ 
+ The test fails at setup with an `IllegalStateException` when the test class has one of the annotations
+diff --git a/components/camel-test/camel-test-spring-junit6/src/main/java/org/apache/camel/test/spring/junit6/CamelAnnotationsHandler.java b/components/camel-test/camel-test-spring-junit6/src/main/java/org/apache/camel/test/spring/junit6/CamelAnnotationsHandler.java
+index 50e44c0cf..1952acd6f 100644
+--- a/components/camel-test/camel-test-spring-junit6/src/main/java/org/apache/camel/test/spring/junit6/CamelAnnotationsHandler.java
++++ b/components/camel-test/camel-test-spring-junit6/src/main/java/org/apache/camel/test/spring/junit6/CamelAnnotationsHandler.java
+@@ -546,6 +546,14 @@ public final class CamelAnnotationsHandler {
+         }
+     }
+ 
++    /**
++     * Whether the test class has {@code @UseAdviceWith} set to {@code true}, so its Camel context must not be started
++     * before the routes are advised.
++     */
++    static boolean isUseAdviceWith(Class<?> testClass) {
++        return testClass.isAnnotationPresent(UseAdviceWith.class) && testClass.getAnnotation(UseAdviceWith.class).value();
++    }
++
+     /**
+      * Handles starting of Camel contexts based on {@link UseAdviceWith} and other state in the JVM.
+      *
+@@ -556,16 +564,14 @@ public final class CamelAnnotationsHandler {
+         boolean skip = "true".equalsIgnoreCase(System.getProperty("skipStartingCamelContext"));
+         if (skip) {
+             LOGGER.info("Skipping starting CamelContext(s) as system property skipStartingCamelContext is set to be true.");
++        } else if (isUseAdviceWith(testClass)) {
++            LOGGER.info(
++                    "Skipping starting CamelContext(s) as UseAdviceWith annotation was found and isUseAdviceWith is set to true.");
++            skip = true;
+         } else if (testClass.isAnnotationPresent(UseAdviceWith.class)) {
+-            if (testClass.getAnnotation(UseAdviceWith.class).value()) {
+-                LOGGER.info(
+-                        "Skipping starting CamelContext(s) as UseAdviceWith annotation was found and isUseAdviceWith is set to true.");
+-                skip = true;
+-            } else {
+-                LOGGER.info(
+-                        "Starting CamelContext(s) as UseAdviceWith annotation was found, but isUseAdviceWith is set to false.");
+-                skip = false;
+-            }
++            LOGGER.info(
++                    "Starting CamelContext(s) as UseAdviceWith annotation was found, but isUseAdviceWith is set to false.");
++            skip = false;
+         }
+ 
+         boolean dumpRouteDiagram = testClass.isAnnotationPresent(EnableRouteDiagramDump.class);
+diff --git a/components/camel-test/camel-test-spring-junit6/src/main/java/org/apache/camel/test/spring/junit6/CamelSpringBootExecutionListener.java b/components/camel-test/camel-test-spring-junit6/src/main/java/org/apache/camel/test/spring/junit6/CamelSpringBootExecutionListener.java
+index 6d6f9f631..99f2ca271 100644
+--- a/components/camel-test/camel-test-spring-junit6/src/main/java/org/apache/camel/test/spring/junit6/CamelSpringBootExecutionListener.java
++++ b/components/camel-test/camel-test-spring-junit6/src/main/java/org/apache/camel/test/spring/junit6/CamelSpringBootExecutionListener.java
+@@ -19,6 +19,8 @@ package org.apache.camel.test.spring.junit6;
+ import java.lang.annotation.Annotation;
+ import java.lang.reflect.Method;
+ import java.util.List;
++import java.util.Set;
++import java.util.concurrent.ConcurrentHashMap;
+ import java.util.stream.Collectors;
+ 
+ import org.apache.camel.spring.SpringCamelContext;
+@@ -41,6 +43,18 @@ public class CamelSpringBootExecutionListener extends AbstractTestExecutionListe
+     private static final String ATTRIBUTE_RELOADED_LISTENER
+             = CamelSpringBootExecutionListener.class.getName() + ".reloadedListener";
+ 
++    /**
++     * The test classes this listener is currently running for, recorded in {@link #beforeTestClass(TestContext)} and
++     * removed in {@link #afterTestClass(TestContext)}. {@link CamelSpringBootNestedTestExtension} checks this record
++     * instead of looking for this listener in the annotations of a test class, as only Spring itself knows whether the
++     * listener runs for a class: it does not for a nested class that overrides the configuration of the enclosing
++     * class, also when the override is declared on the enclosing class or with the
++     * {@code spring.test.enclosing.configuration} property, and it does for a subclass of a
++     * {@code @CamelSpringBootTest} base class that declares its own {@code @TestExecutionListeners}, as Spring merges
++     * the listeners of the class hierarchy.
++     */
++    private static final Set<Class<?>> TEST_CLASSES_RUNNING_LISTENER = ConcurrentHashMap.newKeySet();
++
+     /**
+      * The annotations that only have an effect on the Camel context(s) of the Spring context.
+      */
+@@ -60,6 +74,7 @@ public class CamelSpringBootExecutionListener extends AbstractTestExecutionListe
+ 
+     @Override
+     public void beforeTestClass(TestContext testContext) throws Exception {
++        TEST_CLASSES_RUNNING_LISTENER.add(testContext.getTestClass());
+         // with PER_CLASS the test instance is prepared before this callback, and preventing the start again
+         // would make every later start of the Camel context a noop
+         if (!testContext.hasAttribute(ATTRIBUTE_PREPARED)) {
+@@ -150,6 +165,25 @@ public class CamelSpringBootExecutionListener extends AbstractTestExecutionListe
+         SpringCamelContext.setNoStart(false);
+     }
+ 
++    /**
++     * Whether this listener is currently running for the test class, as recorded in
++     * {@link #beforeTestClass(TestContext)}.
++     */
++    static boolean isListenerRunningFor(Class<?> testClass) {
++        return TEST_CLASSES_RUNNING_LISTENER.contains(testClass);
++    }
++
++    /**
++     * Whether starting the Camel context is currently prevented. The no-start flag is thread-local, while the
++     * {@code skipStartingCamelContext} property is global, so a nested class that runs on another thread than the
++     * enclosing class only sees the property; allowing the start there does not allow it on the thread of the enclosing
++     * class, whose no-start flag is still set.
++     */
++    static boolean isContextStartPrevented() {
++        return SpringCamelContext.isNoStart()
++                || "true".equalsIgnoreCase(System.getProperty(PROPERTY_SKIP_STARTING_CAMEL_CONTEXT));
++    }
++
+     @Override
+     public void beforeTestMethod(TestContext testContext) throws Exception {
+         LOG.info("CamelSpringBootExecutionListener before: {}.{}", testContext.getTestClass(),
+@@ -246,6 +280,7 @@ public class CamelSpringBootExecutionListener extends AbstractTestExecutionListe
+ 
+     @Override
+     public void afterTestClass(TestContext testContext) throws Exception {
++        TEST_CLASSES_RUNNING_LISTENER.remove(testContext.getTestClass());
+         // the test instance may never have been prepared, such as when a static BeforeAll method or the injection of
+         // constructor parameters fails, and then the start is still prevented. When this happens with PER_CLASS then this
+         // callback is not called, and CamelSpringBootPreConstructExtension does the same.
+diff --git a/components/camel-test/camel-test-spring-junit6/src/main/java/org/apache/camel/test/spring/junit6/CamelSpringBootNestedTestExtension.java b/components/camel-test/camel-test-spring-junit6/src/main/java/org/apache/camel/test/spring/junit6/CamelSpringBootNestedTestExtension.java
+new file mode 100644
+index 000000000..1a25526f7
+--- /dev/null
++++ b/components/camel-test/camel-test-spring-junit6/src/main/java/org/apache/camel/test/spring/junit6/CamelSpringBootNestedTestExtension.java
+@@ -0,0 +1,163 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.camel.test.spring.junit6;
++
++import java.util.Set;
++import java.util.concurrent.ConcurrentHashMap;
++
++import org.junit.jupiter.api.extension.AfterAllCallback;
++import org.junit.jupiter.api.extension.BeforeAllCallback;
++import org.junit.jupiter.api.extension.BeforeEachCallback;
++import org.junit.jupiter.api.extension.ExtensionContext;
++import org.junit.jupiter.api.extension.ExtensionContext.Namespace;
++import org.junit.jupiter.api.extension.TestInstanceFactoryContext;
++import org.junit.jupiter.api.extension.TestInstancePreConstructCallback;
++import org.springframework.context.ConfigurableApplicationContext;
++import org.springframework.core.annotation.AnnotatedElementUtils;
++import org.springframework.test.context.BootstrapWith;
++import org.springframework.test.context.ContextConfiguration;
++import org.springframework.test.context.ContextHierarchy;
++import org.springframework.test.context.junit.jupiter.SpringExtension;
++
++/**
++ * Allows the Camel context of a nested test class to be started when that class does not run
++ * {@link CamelSpringBootExecutionListener}, such as a {@code @Nested} class with its own Spring configuration
++ * ({@code @NestedTestConfiguration(OVERRIDE)}) and without {@code @CamelSpringBootTest}. JUnit extensions are inherited
++ * by nested classes even then, while Spring test execution listeners are not, so without this extension the start
++ * prevented by the enclosing class would only be allowed again after the nested class has run, and the Camel context of
++ * the nested class would never be started.
++ * <p>
++ * This extension must run after {@code SpringExtension}, as {@code @CamelSpringBootTest} registers it, so that
++ * {@link CamelSpringBootExecutionListener#beforeTestClass} has recorded the test classes the listener runs for.
++ * <p>
++ * {@code @UseAdviceWith} on such a nested class is respected as well: the start is kept prevented while its Spring
++ * context is loaded, also when it was not prevented when the nested class began, such as when a test method of the
++ * enclosing class ran first, and when the context is loaded again for a later test method, such as with
++ * {@code @DirtiesContext}. The other Camel annotations still need {@code @CamelSpringBootTest} on the nested class.
++ */
++class CamelSpringBootNestedTestExtension
++        implements BeforeAllCallback, BeforeEachCallback, AfterAllCallback, TestInstancePreConstructCallback {
++
++    private static final Namespace NAMESPACE = Namespace.create(CamelSpringBootNestedTestExtension.class);
++
++    /**
++     * The nested test classes this extension takes care of, recorded in {@code beforeAll} or {@code beforeEach} and
++     * removed in {@code afterAll}.
++     */
++    private static final Set<Class<?>> TEST_CLASSES_TAKEN_CARE_OF = ConcurrentHashMap.newKeySet();
++
++    @Override
++    public ExtensionContextScope getTestInstantiationExtensionContextScope(ExtensionContext rootContext) {
++        // the same as SpringExtension
++        return ExtensionContextScope.TEST_METHOD;
++    }
++
++    @Override
++    public void preConstructTestInstance(TestInstanceFactoryContext factoryContext, ExtensionContext context) {
++        // the Spring context may be loaded to resolve the constructor parameters, or to prepare the test instance, and
++        // for a nested class with @UseAdviceWith that does not run the listener it must be loaded while the start is
++        // prevented, also when the context is loaded again for a later test method, such as with @DirtiesContext;
++        // beforeAll alone is too late for a PER_CLASS nested class, whose instance is created before it
++        Class<?> testClass = context.getRequiredTestClass();
++        if (CamelSpringBootExecutionListener.isListenerRunningFor(testClass)
++                || !CamelAnnotationsHandler.isUseAdviceWith(testClass) || !hasSpringConfiguration(testClass)) {
++            return;
++        }
++        // when the constructor fails then JUnit calls no afterAll callback, but it closes the store
++        context.getStore(NAMESPACE).put(testClass,
++                (AutoCloseable) CamelSpringBootExecutionListener::allowContextStart);
++        CamelSpringBootExecutionListener.preventContextStart();
++    }
++
++    @Override
++    public void beforeAll(ExtensionContext extensionContext) throws Exception {
++        Class<?> testClass = extensionContext.getRequiredTestClass();
++        if (CamelSpringBootExecutionListener.isListenerRunningFor(testClass)) {
++            return;
++        }
++        if (CamelAnnotationsHandler.isUseAdviceWith(testClass) && hasSpringConfiguration(testClass)) {
++            // keep the start prevented while the nested class loads its Spring context, also when it was not prevented
++            // when the nested class began, such as when a test method of the enclosing class or a sibling nested
++            // class ran first; the context is not loaded here, so that a BeforeAll method can still prepare what
++            // loading it needs, and beforeEach allows the start again without starting the Camel context
++            TEST_CLASSES_TAKEN_CARE_OF.add(testClass);
++            CamelSpringBootExecutionListener.preventContextStart();
++            return;
++        }
++        if (!CamelSpringBootExecutionListener.isContextStartPrevented()) {
++            return;
++        }
++        if (!hasSpringConfiguration(testClass)) {
++            // a nested class without its own Spring configuration has no Camel context to start, and loading a
++            // Spring context for it here could fail where the test itself needs none
++            CamelSpringBootExecutionListener.allowContextStart();
++            return;
++        }
++        TEST_CLASSES_TAKEN_CARE_OF.add(testClass);
++        // before the nested class loads its Spring context, such as for the injection of a static BeforeAll method,
++        // so its Camel context is started when the Spring context is refreshed, as it would be without the enclosing
++        // class; the context is not loaded here, so that a BeforeAll method can still prepare what loading it needs
++        CamelSpringBootExecutionListener.allowContextStart();
++        if (extensionContext.getTestInstance().isPresent()) {
++            // with PER_CLASS the test instance is prepared, and its Spring context loaded, before the BeforeAll
++            // callbacks run, while the start was still prevented, and then allowing the start alone does not start
++            // the Camel context
++            ConfigurableApplicationContext context
++                    = (ConfigurableApplicationContext) SpringExtension.getApplicationContext(extensionContext);
++            CamelAnnotationsHandler.handleCamelContextStartup(context, testClass);
++        }
++    }
++
++    @Override
++    public void beforeEach(ExtensionContext extensionContext) throws Exception {
++        Class<?> testClass = extensionContext.getRequiredTestClass();
++        if (CamelSpringBootExecutionListener.isListenerRunningFor(testClass) || !hasSpringConfiguration(testClass)
++                || (!TEST_CLASSES_TAKEN_CARE_OF.contains(testClass)
++                        && !CamelSpringBootExecutionListener.isContextStartPrevented())) {
++            return;
++        }
++        // the Spring context may already have been loaded while the start was prevented, such as by a test execution
++        // listener that loads it in beforeTestClass (@Sql with BEFORE_TEST_CLASS) or as the cached context of the
++        // enclosing class, and then it is not refreshed again and allowing the start in beforeAll alone does not start
++        // the Camel context; the test instance is prepared by now, so the context is loaded and starting the Camel
++        // context here, unless @UseAdviceWith is set, is before the BeforeEach methods
++        TEST_CLASSES_TAKEN_CARE_OF.add(testClass);
++        ConfigurableApplicationContext context;
++        try {
++            context = (ConfigurableApplicationContext) SpringExtension.getApplicationContext(extensionContext);
++        } finally {
++            // also when this fails, as otherwise the Camel context of later test classes may not be started
++            CamelSpringBootExecutionListener.allowContextStart();
++        }
++        CamelAnnotationsHandler.handleCamelContextStartup(context, testClass);
++    }
++
++    @Override
++    public void afterAll(ExtensionContext extensionContext) {
++        if (TEST_CLASSES_TAKEN_CARE_OF.remove(extensionContext.getRequiredTestClass())) {
++            // also when no test method ran, such as when all of them are disabled, and the start is still prevented
++            // for @UseAdviceWith
++            CamelSpringBootExecutionListener.allowContextStart();
++        }
++    }
++
++    private static boolean hasSpringConfiguration(Class<?> testClass) {
++        return AnnotatedElementUtils.hasAnnotation(testClass, ContextConfiguration.class)
++                || AnnotatedElementUtils.hasAnnotation(testClass, ContextHierarchy.class)
++                || AnnotatedElementUtils.hasAnnotation(testClass, BootstrapWith.class);
++    }
++}
+diff --git a/components/camel-test/camel-test-spring-junit6/src/main/java/org/apache/camel/test/spring/junit6/CamelSpringBootTest.java b/components/camel-test/camel-test-spring-junit6/src/main/java/org/apache/camel/test/spring/junit6/CamelSpringBootTest.java
+index 8981922da..61f47c4da 100644
+--- a/components/camel-test/camel-test-spring-junit6/src/main/java/org/apache/camel/test/spring/junit6/CamelSpringBootTest.java
++++ b/components/camel-test/camel-test-spring-junit6/src/main/java/org/apache/camel/test/spring/junit6/CamelSpringBootTest.java
+@@ -32,7 +32,9 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
+ @Documented
+ @Retention(RetentionPolicy.RUNTIME)
+ @Target({ ElementType.TYPE })
+-@ExtendWith({ CamelSpringBootPreConstructExtension.class, SpringExtension.class })
++@ExtendWith({
++        CamelSpringBootPreConstructExtension.class, SpringExtension.class,
++        CamelSpringBootNestedTestExtension.class })
+ @TestExecutionListeners(value = {
+         CamelSpringTestContextLoaderTestExecutionListener.class,
+         CamelSpringBootExecutionListener.class,
+diff --git a/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOuterOverrideTest.java b/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOuterOverrideTest.java
+new file mode 100644
+index 000000000..24971943e
+--- /dev/null
++++ b/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOuterOverrideTest.java
+@@ -0,0 +1,73 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.camel.test.issues;
++
++import org.apache.camel.CamelContext;
++import org.apache.camel.ServiceStatus;
++import org.apache.camel.test.spring.junit6.CamelSpringBootTest;
++import org.junit.jupiter.api.BeforeAll;
++import org.junit.jupiter.api.Nested;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.extension.ExtendWith;
++import org.junit.jupiter.api.parallel.Isolated;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.context.annotation.Configuration;
++import org.springframework.test.annotation.DirtiesContext;
++import org.springframework.test.context.ContextConfiguration;
++import org.springframework.test.context.NestedTestConfiguration;
++import org.springframework.test.context.junit.jupiter.SpringExtension;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++/**
++ * {@code @NestedTestConfiguration(OVERRIDE)} on the enclosing class also stops the nested class from inheriting its
++ * Spring configuration, including the Camel test execution listener, so the CamelContext of the nested class must be
++ * allowed to start as with {@code OVERRIDE} on the nested class itself (CAMEL-29112).
++ */
++@Isolated("The no-start flag is thread-local and the skip property is global state")
++@CamelSpringBootTest
++@NestedTestConfiguration(NestedTestConfiguration.EnclosingConfiguration.OVERRIDE)
++@ContextConfiguration(classes = CamelSpringBootTestConfiguration.class)
++public class CamelSpringBootTestNestedOuterOverrideTest {
++
++    @Nested
++    @ExtendWith(SpringExtension.class)
++    @ContextConfiguration(classes = NestedConfiguration.class)
++    @DirtiesContext
++    class OverrideConfiguration {
++
++        @Autowired
++        private CamelContext camelContext;
++
++        @BeforeAll
++        public static void startedInBeforeAll(@Autowired CamelContext context) {
++            assertTrue(context.isStarted(), "CamelContext must be started when the nested Spring context is loaded");
++        }
++
++        @Test
++        public void testContextStarted() throws Exception {
++            assertEquals(ServiceStatus.Started, camelContext.getStatus());
++
++            camelContext.createProducerTemplate().sendBody("direct:start", "Hello");
++        }
++    }
++
++    @Configuration
++    static class NestedConfiguration extends CamelSpringBootTestConfiguration {
++    }
++}
+diff --git a/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideAdviceWithAfterEnclosingTestTest.java b/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideAdviceWithAfterEnclosingTestTest.java
+new file mode 100644
+index 000000000..d4d50f6d8
+--- /dev/null
++++ b/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideAdviceWithAfterEnclosingTestTest.java
+@@ -0,0 +1,123 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.camel.test.issues;
++
++import org.apache.camel.CamelContext;
++import org.apache.camel.ServiceStatus;
++import org.apache.camel.builder.AdviceWith;
++import org.apache.camel.component.mock.MockEndpoint;
++import org.apache.camel.test.spring.junit6.CamelSpringBootTest;
++import org.apache.camel.test.spring.junit6.UseAdviceWith;
++import org.junit.jupiter.api.BeforeAll;
++import org.junit.jupiter.api.ClassOrderer;
++import org.junit.jupiter.api.MethodOrderer;
++import org.junit.jupiter.api.Nested;
++import org.junit.jupiter.api.Order;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.TestClassOrder;
++import org.junit.jupiter.api.TestMethodOrder;
++import org.junit.jupiter.api.extension.ExtendWith;
++import org.junit.jupiter.api.parallel.Isolated;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.context.annotation.Bean;
++import org.springframework.context.annotation.Configuration;
++import org.springframework.test.annotation.DirtiesContext;
++import org.springframework.test.context.ContextConfiguration;
++import org.springframework.test.context.NestedTestConfiguration;
++import org.springframework.test.context.junit.jupiter.SpringExtension;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++/**
++ * {@code @UseAdviceWith} on a nested class with its own Spring configuration, without {@code @CamelSpringBootTest},
++ * must also be respected when the start is no longer prevented when the nested class begins, such as when a test method
++ * of the enclosing class ran first and allowed it again. The nested Spring context must not be loaded before the
++ * {@code @BeforeAll} methods of the nested class either, so that they can still prepare what loading it needs
++ * (CAMEL-29112).
++ */
++@Isolated("The no-start flag is thread-local and the skip property is global state")
++@CamelSpringBootTest
++@ContextConfiguration(classes = CamelSpringBootTestConfiguration.class)
++@TestClassOrder(ClassOrderer.OrderAnnotation.class)
++@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
++@DirtiesContext
++public class CamelSpringBootTestNestedOverrideAdviceWithAfterEnclosingTestTest {
++
++    private static boolean enclosingTestRan;
++    private static boolean preparedInBeforeAll;
++    private static boolean preparedWhenContextLoaded;
++
++    @Autowired
++    private CamelContext camelContext;
++
++    @Test
++    @Order(1)
++    public void testEnclosing() {
++        assertEquals(ServiceStatus.Started, camelContext.getStatus());
++        enclosingTestRan = true;
++    }
++
++    @Nested
++    @Order(2)
++    @NestedTestConfiguration(NestedTestConfiguration.EnclosingConfiguration.OVERRIDE)
++    @ExtendWith(SpringExtension.class)
++    @ContextConfiguration(classes = NestedConfiguration.class)
++    @UseAdviceWith
++    @DirtiesContext
++    class OverrideConfiguration {
++
++        @Autowired
++        private CamelContext camelContext;
++
++        @BeforeAll
++        public static void prepare() {
++            assertTrue(enclosingTestRan, "The test method of the enclosing class must run first");
++            preparedInBeforeAll = true;
++        }
++
++        @Test
++        public void testAdviseAndStart() throws Exception {
++            assertTrue(preparedWhenContextLoaded,
++                    "The nested Spring context must not be loaded before the @BeforeAll methods");
++            assertFalse(camelContext.isStarted(), "CamelContext must not be started when @UseAdviceWith is set");
++
++            AdviceWith.adviceWith(camelContext, "myRoute", a -> a.weaveAddLast().to("mock:advised"));
++            camelContext.start();
++
++            assertEquals(ServiceStatus.Started, camelContext.getStatus());
++
++            MockEndpoint mock = camelContext.getEndpoint("mock:advised", MockEndpoint.class);
++            mock.expectedBodiesReceived("Hello");
++
++            camelContext.createProducerTemplate().sendBody("direct:start", "Hello");
++
++            MockEndpoint.assertIsSatisfied(camelContext);
++        }
++    }
++
++    @Configuration
++    static class NestedConfiguration extends CamelSpringBootTestConfiguration {
++
++        @Bean
++        Object nestedMarker() {
++            preparedWhenContextLoaded = preparedInBeforeAll;
++            return new Object();
++        }
++    }
++}
+diff --git a/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideAdviceWithDirtiesContextTest.java b/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideAdviceWithDirtiesContextTest.java
+new file mode 100644
+index 000000000..256264fcf
+--- /dev/null
++++ b/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideAdviceWithDirtiesContextTest.java
+@@ -0,0 +1,96 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.camel.test.issues;
++
++import org.apache.camel.CamelContext;
++import org.apache.camel.ServiceStatus;
++import org.apache.camel.builder.AdviceWith;
++import org.apache.camel.component.mock.MockEndpoint;
++import org.apache.camel.test.spring.junit6.CamelSpringBootTest;
++import org.apache.camel.test.spring.junit6.UseAdviceWith;
++import org.junit.jupiter.api.MethodOrderer;
++import org.junit.jupiter.api.Nested;
++import org.junit.jupiter.api.Order;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.TestMethodOrder;
++import org.junit.jupiter.api.extension.ExtendWith;
++import org.junit.jupiter.api.parallel.Isolated;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.context.annotation.Configuration;
++import org.springframework.test.annotation.DirtiesContext;
++import org.springframework.test.context.ContextConfiguration;
++import org.springframework.test.context.NestedTestConfiguration;
++import org.springframework.test.context.junit.jupiter.SpringExtension;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++
++/**
++ * {@code @UseAdviceWith} on a nested class with its own Spring configuration, without {@code @CamelSpringBootTest},
++ * must also be respected when the Spring context is loaded again for a later test method, such as with
++ * {@code @DirtiesContext(classMode = AFTER_EACH_TEST_METHOD)} (CAMEL-29112).
++ */
++@Isolated("The no-start flag is thread-local and the skip property is global state")
++@CamelSpringBootTest
++@ContextConfiguration(classes = CamelSpringBootTestConfiguration.class)
++public class CamelSpringBootTestNestedOverrideAdviceWithDirtiesContextTest {
++
++    @Nested
++    @NestedTestConfiguration(NestedTestConfiguration.EnclosingConfiguration.OVERRIDE)
++    @ExtendWith(SpringExtension.class)
++    @ContextConfiguration(classes = NestedConfiguration.class)
++    @UseAdviceWith
++    @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
++    @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
++    class OverrideConfiguration {
++
++        @Autowired
++        private CamelContext camelContext;
++
++        @Test
++        @Order(1)
++        public void testAdviseAndStartFirst() throws Exception {
++            adviseAndStart();
++        }
++
++        @Test
++        @Order(2)
++        public void testAdviseAndStartSecond() throws Exception {
++            adviseAndStart();
++        }
++
++        private void adviseAndStart() throws Exception {
++            assertFalse(camelContext.isStarted(), "CamelContext must not be started when @UseAdviceWith is set");
++
++            AdviceWith.adviceWith(camelContext, "myRoute", a -> a.weaveAddLast().to("mock:advised"));
++            camelContext.start();
++
++            assertEquals(ServiceStatus.Started, camelContext.getStatus());
++
++            MockEndpoint mock = camelContext.getEndpoint("mock:advised", MockEndpoint.class);
++            mock.expectedBodiesReceived("Hello");
++
++            camelContext.createProducerTemplate().sendBody("direct:start", "Hello");
++
++            MockEndpoint.assertIsSatisfied(camelContext);
++        }
++    }
++
++    @Configuration
++    static class NestedConfiguration extends CamelSpringBootTestConfiguration {
++    }
++}
+diff --git a/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideAdviceWithTest.java b/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideAdviceWithTest.java
+new file mode 100644
+index 000000000..b728fecb9
+--- /dev/null
++++ b/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideAdviceWithTest.java
+@@ -0,0 +1,87 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.camel.test.issues;
++
++import org.apache.camel.CamelContext;
++import org.apache.camel.ServiceStatus;
++import org.apache.camel.builder.AdviceWith;
++import org.apache.camel.component.mock.MockEndpoint;
++import org.apache.camel.test.spring.junit6.CamelSpringBootTest;
++import org.apache.camel.test.spring.junit6.UseAdviceWith;
++import org.junit.jupiter.api.BeforeAll;
++import org.junit.jupiter.api.Nested;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.extension.ExtendWith;
++import org.junit.jupiter.api.parallel.Isolated;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.context.annotation.Configuration;
++import org.springframework.test.annotation.DirtiesContext;
++import org.springframework.test.context.ContextConfiguration;
++import org.springframework.test.context.NestedTestConfiguration;
++import org.springframework.test.context.junit.jupiter.SpringExtension;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++
++/**
++ * {@code @UseAdviceWith} on a nested class with its own Spring configuration, without {@code @CamelSpringBootTest},
++ * must keep its CamelContext from being started with the default per-method lifecycle as it does with
++ * {@code PER_CLASS}, so that the routes can be advised before the CamelContext is started by hand (CAMEL-29112).
++ */
++@Isolated("The no-start flag is thread-local and the skip property is global state")
++@CamelSpringBootTest
++@ContextConfiguration(classes = CamelSpringBootTestConfiguration.class)
++public class CamelSpringBootTestNestedOverrideAdviceWithTest {
++
++    @Nested
++    @NestedTestConfiguration(NestedTestConfiguration.EnclosingConfiguration.OVERRIDE)
++    @ExtendWith(SpringExtension.class)
++    @ContextConfiguration(classes = NestedConfiguration.class)
++    @UseAdviceWith
++    @DirtiesContext
++    class OverrideConfiguration {
++
++        @Autowired
++        private CamelContext camelContext;
++
++        @BeforeAll
++        public static void notStartedInBeforeAll(@Autowired CamelContext context) {
++            assertFalse(context.isStarted(), "CamelContext must not be started when @UseAdviceWith is set");
++        }
++
++        @Test
++        public void testAdviseAndStart() throws Exception {
++            assertFalse(camelContext.isStarted());
++
++            AdviceWith.adviceWith(camelContext, "myRoute", a -> a.weaveAddLast().to("mock:advised"));
++            camelContext.start();
++
++            assertEquals(ServiceStatus.Started, camelContext.getStatus());
++
++            MockEndpoint mock = camelContext.getEndpoint("mock:advised", MockEndpoint.class);
++            mock.expectedBodiesReceived("Hello");
++
++            camelContext.createProducerTemplate().sendBody("direct:start", "Hello");
++
++            MockEndpoint.assertIsSatisfied(camelContext);
++        }
++    }
++
++    @Configuration
++    static class NestedConfiguration extends CamelSpringBootTestConfiguration {
++    }
++}
+diff --git a/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideCachedContextTest.java b/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideCachedContextTest.java
+new file mode 100644
+index 000000000..0fe777949
+--- /dev/null
++++ b/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideCachedContextTest.java
+@@ -0,0 +1,71 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.camel.test.issues;
++
++import org.apache.camel.CamelContext;
++import org.apache.camel.ServiceStatus;
++import org.apache.camel.test.spring.junit6.CamelSpringBootTest;
++import org.junit.jupiter.api.BeforeAll;
++import org.junit.jupiter.api.Nested;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.extension.ExtendWith;
++import org.junit.jupiter.api.parallel.Isolated;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.test.annotation.DirtiesContext;
++import org.springframework.test.context.ContextConfiguration;
++import org.springframework.test.context.NestedTestConfiguration;
++import org.springframework.test.context.junit.jupiter.SpringExtension;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++
++/**
++ * The Spring context of the nested class is already loaded, and cached, before the nested class runs, as the static
++ * {@code @BeforeAll} method of the enclosing class loads it while the start of its CamelContext is still prevented, and
++ * the nested class declares the same configuration (CAMEL-29112). Allowing the start again is then not enough, as the
++ * cached context is not refreshed again, so the CamelContext must also be started. A test execution listener that loads
++ * the context of the nested class before the nested class runs, such as {@code @Sql} with {@code BEFORE_TEST_CLASS},
++ * has the same effect.
++ */
++@Isolated("The no-start flag is thread-local and the skip property is global state")
++@CamelSpringBootTest
++@ContextConfiguration(classes = CamelSpringBootTestConfiguration.class)
++public class CamelSpringBootTestNestedOverrideCachedContextTest {
++
++    @BeforeAll
++    public static void loadContextBeforeNestedClass(@Autowired CamelContext context) {
++        assertFalse(context.isStarted(), "CamelContext must not be started before the Camel annotations are applied");
++    }
++
++    @Nested
++    @NestedTestConfiguration(NestedTestConfiguration.EnclosingConfiguration.OVERRIDE)
++    @ExtendWith(SpringExtension.class)
++    @ContextConfiguration(classes = CamelSpringBootTestConfiguration.class)
++    @DirtiesContext
++    class OverrideConfiguration {
++
++        @Autowired
++        private CamelContext camelContext;
++
++        @Test
++        public void testContextStarted() throws Exception {
++            assertEquals(ServiceStatus.Started, camelContext.getStatus());
++
++            camelContext.createProducerTemplate().sendBody("direct:start", "Hello");
++        }
++    }
++}
+diff --git a/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideCamelSpringBootTestTest.java b/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideCamelSpringBootTestTest.java
+new file mode 100644
+index 000000000..141ca3db4
+--- /dev/null
++++ b/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideCamelSpringBootTestTest.java
+@@ -0,0 +1,73 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.camel.test.issues;
++
++import org.apache.camel.CamelContext;
++import org.apache.camel.ServiceStatus;
++import org.apache.camel.component.mock.MockEndpoint;
++import org.apache.camel.test.spring.junit6.CamelSpringBootTest;
++import org.apache.camel.test.spring.junit6.MockEndpoints;
++import org.junit.jupiter.api.Nested;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.parallel.Isolated;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.context.annotation.Configuration;
++import org.springframework.test.annotation.DirtiesContext;
++import org.springframework.test.context.ContextConfiguration;
++import org.springframework.test.context.NestedTestConfiguration;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++
++/**
++ * A nested class with its own Spring configuration and {@code @CamelSpringBootTest} on it, the workaround named in the
++ * ticket, runs the Camel listener for the nested class, so the Camel annotations such as {@code @MockEndpoints} are
++ * applied and the CamelContext is started (CAMEL-29112).
++ */
++@Isolated("The no-start flag is thread-local and the skip property is global state")
++@CamelSpringBootTest
++@ContextConfiguration(classes = CamelSpringBootTestConfiguration.class)
++public class CamelSpringBootTestNestedOverrideCamelSpringBootTestTest {
++
++    @Nested
++    @NestedTestConfiguration(NestedTestConfiguration.EnclosingConfiguration.OVERRIDE)
++    @CamelSpringBootTest
++    @ContextConfiguration(classes = NestedConfiguration.class)
++    @MockEndpoints("log:*")
++    @DirtiesContext
++    class OverrideConfiguration {
++
++        @Autowired
++        private CamelContext camelContext;
++
++        @Test
++        public void testContextStartedAndEndpointsMocked() throws Exception {
++            assertEquals(ServiceStatus.Started, camelContext.getStatus());
++
++            MockEndpoint.resetMocks(camelContext);
++            MockEndpoint mock = camelContext.getEndpoint("mock:log:out", MockEndpoint.class);
++            mock.expectedBodiesReceived("Hello");
++
++            camelContext.createProducerTemplate().sendBody("direct:start", "Hello");
++
++            MockEndpoint.assertIsSatisfied(camelContext);
++        }
++    }
++
++    @Configuration
++    static class NestedConfiguration extends CamelSpringBootTestConfiguration {
++    }
++}
+diff --git a/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideNoBeforeAllTest.java b/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideNoBeforeAllTest.java
+new file mode 100644
+index 000000000..528f37685
+--- /dev/null
++++ b/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideNoBeforeAllTest.java
+@@ -0,0 +1,66 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.camel.test.issues;
++
++import org.apache.camel.CamelContext;
++import org.apache.camel.ServiceStatus;
++import org.apache.camel.test.spring.junit6.CamelSpringBootTest;
++import org.junit.jupiter.api.Nested;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.extension.ExtendWith;
++import org.junit.jupiter.api.parallel.Isolated;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.context.annotation.Configuration;
++import org.springframework.test.annotation.DirtiesContext;
++import org.springframework.test.context.ContextConfiguration;
++import org.springframework.test.context.NestedTestConfiguration;
++import org.springframework.test.context.junit.jupiter.SpringExtension;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++
++/**
++ * The shape of CAMEL-29112 without a {@code @BeforeAll} method: the outer class only groups the nested class, so no
++ * test instance of it is prepared before the nested class runs and nothing allows the CamelContext of the nested class
++ * with its own Spring configuration to be started.
++ */
++@Isolated("The no-start flag is thread-local and the skip property is global state")
++@CamelSpringBootTest
++@ContextConfiguration(classes = CamelSpringBootTestConfiguration.class)
++public class CamelSpringBootTestNestedOverrideNoBeforeAllTest {
++
++    @Nested
++    @NestedTestConfiguration(NestedTestConfiguration.EnclosingConfiguration.OVERRIDE)
++    @ExtendWith(SpringExtension.class)
++    @ContextConfiguration(classes = NestedConfiguration.class)
++    @DirtiesContext
++    class OverrideConfiguration {
++
++        @Autowired
++        private CamelContext camelContext;
++
++        @Test
++        public void testContextStarted() throws Exception {
++            assertEquals(ServiceStatus.Started, camelContext.getStatus());
++
++            camelContext.createProducerTemplate().sendBody("direct:start", "Hello");
++        }
++    }
++
++    @Configuration
++    static class NestedConfiguration extends CamelSpringBootTestConfiguration {
++    }
++}
+diff --git a/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverridePerClassTest.java b/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverridePerClassTest.java
+new file mode 100644
+index 000000000..003de9d73
+--- /dev/null
++++ b/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverridePerClassTest.java
+@@ -0,0 +1,75 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.camel.test.issues;
++
++import org.apache.camel.CamelContext;
++import org.apache.camel.ServiceStatus;
++import org.apache.camel.test.spring.junit6.CamelSpringBootTest;
++import org.junit.jupiter.api.BeforeAll;
++import org.junit.jupiter.api.Nested;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.TestInstance;
++import org.junit.jupiter.api.extension.ExtendWith;
++import org.junit.jupiter.api.parallel.Isolated;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.context.annotation.Configuration;
++import org.springframework.test.annotation.DirtiesContext;
++import org.springframework.test.context.ContextConfiguration;
++import org.springframework.test.context.NestedTestConfiguration;
++import org.springframework.test.context.junit.jupiter.SpringExtension;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++/**
++ * A {@code PER_CLASS} nested class with its own Spring configuration is prepared, and its Spring context loaded, before
++ * the {@code BeforeAll} callbacks run, while the start of its CamelContext is still prevented by the enclosing class
++ * (CAMEL-29112). Allowing the start again is then not enough, the CamelContext must also be started.
++ */
++@Isolated("The no-start flag is thread-local and the skip property is global state")
++@CamelSpringBootTest
++@ContextConfiguration(classes = CamelSpringBootTestConfiguration.class)
++public class CamelSpringBootTestNestedOverridePerClassTest {
++
++    @Nested
++    @TestInstance(TestInstance.Lifecycle.PER_CLASS)
++    @NestedTestConfiguration(NestedTestConfiguration.EnclosingConfiguration.OVERRIDE)
++    @ExtendWith(SpringExtension.class)
++    @ContextConfiguration(classes = NestedConfiguration.class)
++    @DirtiesContext
++    class OverrideConfiguration {
++
++        @Autowired
++        private CamelContext camelContext;
++
++        @BeforeAll
++        public void startedInBeforeAll() {
++            assertTrue(camelContext.isStarted(), "CamelContext must be started before the nested @BeforeAll method");
++        }
++
++        @Test
++        public void testContextStarted() throws Exception {
++            assertEquals(ServiceStatus.Started, camelContext.getStatus());
++
++            camelContext.createProducerTemplate().sendBody("direct:start", "Hello");
++        }
++    }
++
++    @Configuration
++    static class NestedConfiguration extends CamelSpringBootTestConfiguration {
++    }
++}
+diff --git a/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideTest.java b/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideTest.java
+new file mode 100644
+index 000000000..a5e9113bd
+--- /dev/null
++++ b/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestNestedOverrideTest.java
+@@ -0,0 +1,91 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.camel.test.issues;
++
++import org.apache.camel.CamelContext;
++import org.apache.camel.ServiceStatus;
++import org.apache.camel.test.spring.junit6.CamelSpringBootTest;
++import org.junit.jupiter.api.BeforeAll;
++import org.junit.jupiter.api.ClassOrderer;
++import org.junit.jupiter.api.Nested;
++import org.junit.jupiter.api.Order;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.TestClassOrder;
++import org.junit.jupiter.api.extension.ExtendWith;
++import org.junit.jupiter.api.parallel.Isolated;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.context.annotation.Configuration;
++import org.springframework.test.annotation.DirtiesContext;
++import org.springframework.test.context.ContextConfiguration;
++import org.springframework.test.context.NestedTestConfiguration;
++import org.springframework.test.context.junit.jupiter.SpringExtension;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++/**
++ * The outer class only groups nested classes, so no test instance of it is prepared before the nested class runs and
++ * nothing allows the CamelContext of a nested class with its own Spring configuration to be started (CAMEL-29112).
++ */
++@Isolated("The no-start flag is thread-local and the skip property is global state")
++@CamelSpringBootTest
++@ContextConfiguration(classes = CamelSpringBootTestConfiguration.class)
++@TestClassOrder(ClassOrderer.OrderAnnotation.class)
++public class CamelSpringBootTestNestedOverrideTest {
++
++    @Nested
++    @Order(1)
++    @NestedTestConfiguration(NestedTestConfiguration.EnclosingConfiguration.OVERRIDE)
++    @ExtendWith(SpringExtension.class)
++    @ContextConfiguration(classes = NestedConfiguration.class)
++    @DirtiesContext
++    class OverrideConfiguration {
++
++        @Autowired
++        private CamelContext camelContext;
++
++        @BeforeAll
++        public static void startedInBeforeAll(@Autowired CamelContext context) {
++            assertTrue(context.isStarted(), "CamelContext must be started when the nested Spring context is loaded");
++        }
++
++        @Test
++        public void testContextStarted() throws Exception {
++            assertEquals(ServiceStatus.Started, camelContext.getStatus());
++
++            camelContext.createProducerTemplate().sendBody("direct:start", "Hello");
++        }
++    }
++
++    @Nested
++    @Order(2)
++    @DirtiesContext
++    class InheritConfiguration {
++
++        @Autowired
++        private CamelContext camelContext;
++
++        @Test
++        public void testContextStarted() {
++            assertEquals(ServiceStatus.Started, camelContext.getStatus());
++        }
++    }
++
++    @Configuration
++    static class NestedConfiguration extends CamelSpringBootTestConfiguration {
++    }
++}
+diff --git a/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestSubclassListenersTest.java b/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestSubclassListenersTest.java
+new file mode 100644
+index 000000000..2985249b5
+--- /dev/null
++++ b/components/camel-test/camel-test-spring-junit6/src/test/java/org/apache/camel/test/issues/CamelSpringBootTestSubclassListenersTest.java
+@@ -0,0 +1,74 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.camel.test.issues;
++
++import org.apache.camel.CamelContext;
++import org.apache.camel.ServiceStatus;
++import org.apache.camel.component.mock.MockEndpoint;
++import org.apache.camel.test.spring.junit6.CamelSpringBootTest;
++import org.apache.camel.test.spring.junit6.MockEndpoints;
++import org.junit.jupiter.api.BeforeAll;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.parallel.Isolated;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.test.annotation.DirtiesContext;
++import org.springframework.test.context.ContextConfiguration;
++import org.springframework.test.context.TestExecutionListeners;
++import org.springframework.test.context.support.DependencyInjectionTestExecutionListener;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++
++/**
++ * A subclass of a {@code @CamelSpringBootTest} base class that declares its own {@code @TestExecutionListeners} still
++ * runs the Camel listener, as Spring merges the listeners of the class hierarchy, so a Spring context loaded by a
++ * static {@code @BeforeAll} method must not start the CamelContext before the Camel annotations are applied
++ * (CAMEL-29112).
++ */
++@Isolated("The no-start flag is thread-local and the skip property is global state")
++@TestExecutionListeners(DependencyInjectionTestExecutionListener.class)
++@DirtiesContext
++public class CamelSpringBootTestSubclassListenersTest extends CamelSpringBootTestSubclassListenersBase {
++
++    @Autowired
++    private CamelContext camelContext;
++
++    @BeforeAll
++    public static void notStartedBeforePrepared(@Autowired CamelContext context) {
++        assertFalse(context.isStarted(),
++                "CamelContext must not be started before the Camel annotations are applied");
++    }
++
++    @Test
++    public void testContextStartedAndEndpointsMocked() throws Exception {
++        assertEquals(ServiceStatus.Started, camelContext.getStatus());
++
++        MockEndpoint.resetMocks(camelContext);
++        MockEndpoint mock = camelContext.getEndpoint("mock:log:out", MockEndpoint.class);
++        mock.expectedBodiesReceived("Hello");
++
++        camelContext.createProducerTemplate().sendBody("direct:start", "Hello");
++
++        MockEndpoint.assertIsSatisfied(camelContext);
++    }
++}
++
++@CamelSpringBootTest
++@ContextConfiguration(classes = CamelSpringBootTestConfiguration.class)
++@MockEndpoints("log:*")
++abstract class CamelSpringBootTestSubclassListenersBase {
++}
+diff --git a/docs/user-manual/modules/ROOT/pages/camel-4x-upgrade-guide-4_25.adoc b/docs/user-manual/modules/ROOT/pages/camel-4x-upgrade-guide-4_25.adoc
+index 526de68ee..997303cc7 100644
+--- a/docs/user-manual/modules/ROOT/pages/camel-4x-upgrade-guide-4_25.adoc
++++ b/docs/user-manual/modules/ROOT/pages/camel-4x-upgrade-guide-4_25.adoc
+@@ -7270,6 +7270,25 @@ to the `PropertiesComponent` of each `SpringCamelContext` before the context sta
+ without a message. Placeholders resolved earlier while creating Spring beans still keep their original values; use
+ `@SpringBootTest(properties = ...)` or `@TestPropertySource` for those.
+ 
++=== camel-test-spring-junit5, camel-test-spring-junit6 - a @Nested class with its own Spring configuration starts its CamelContext
++
++[.upgrade-impact-behavior]#Behavior change#
++
++In a `@CamelSpringBootTest` class, a `@Nested` class with its own Spring configuration
++(`@NestedTestConfiguration(OVERRIDE)` on the nested or the enclosing class, `@ExtendWith(SpringExtension.class)` and
++`@ContextConfiguration`, without `@CamelSpringBootTest`) now starts its `CamelContext` before its test methods, also
++when its Spring context was already loaded and cached before the nested class ran. Before, the `CamelContext` was never
++started, and a call to `camelContext.start()` was ignored, when no test method of the enclosing class ran before the
++nested class. A workaround that annotates the nested class with `@CamelSpringBootTest`, or the enclosing class with
++`@TestInstance(Lifecycle.PER_CLASS)`, is no longer needed for this. If the nested test advises the routes in a test
++method or in a `@BeforeEach` method, add `@UseAdviceWith` to the nested class, as otherwise the routes are already
++running; `@UseAdviceWith` on the nested class is also respected when a test method of the enclosing class ran first and
++when the Spring context is loaded again for a later test method, such as with `@DirtiesContext`, unless the
++`CamelContext` was already started before the nested class began, such as a cached context shared with the enclosing
++class. The other Camel annotations, such as `@MockEndpoints`, `@ExcludeRoutes`, `@DisableJmx` and `@ShutdownTimeout`,
++are still not applied to a nested class without `@CamelSpringBootTest`: add `@CamelSpringBootTest` to the nested class
++for those.
++
+ === camel-thrift - the consumer uses the exchangeProtocol option
+ 
+ [.upgrade-impact-breaking]#Breaking#
+-- 
+2.43.0
+
