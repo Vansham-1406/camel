@@ -1,0 +1,33 @@
+name: tmp-apply-29112-v5
+on:
+  push:
+    branches: [tmp-apply-29112-v5]
+    paths: [.github/workflows/tmp-apply-29112-v5.yml]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+      - name: apply patch onto upstream main
+        env:
+          EXPECTED: 328b38d
+        run: |
+          set -euo pipefail
+          git config user.name "Vansham Aggarwal"
+          git config user.email "Vansham-1406@users.noreply.github.com"
+          cp camel-29112-v5.patch /tmp/v5.patch
+          git remote add upstream https://github.com/apache/camel.git
+          git fetch upstream main
+          git fetch origin CAMEL-29112-test-spring-nested
+          current=$(git rev-parse --short=7 origin/CAMEL-29112-test-spring-nested)
+          echo "PR branch head: $current (expected $EXPECTED)"
+          if [ "$current" != "$EXPECTED" ]; then echo "::error::PR head moved"; exit 1; fi
+          git checkout -B CAMEL-29112-test-spring-nested upstream/main
+          git am /tmp/v5.patch
+          git show --stat HEAD
+          git push --force-with-lease=CAMEL-29112-test-spring-nested:$current origin CAMEL-29112-test-spring-nested
