@@ -18,6 +18,7 @@ package org.apache.camel.test.infra.hazelcast.services;
 
 import com.hazelcast.config.Config;
 import org.apache.camel.test.infra.common.services.InfrastructureService;
+import org.apache.camel.test.infra.hazelcast.common.HazelcastProperties;
 
 /**
  * Test infra service for Hazelcast
@@ -26,11 +27,23 @@ public interface HazelcastInfraService extends InfrastructureService {
 
     Config createConfiguration(String name, int port, String instanceName, String componentName);
 
-    default String endpointUri() {
-        return "hazelcast-map:default";
+    String host();
+
+    int port();
+
+    String clusterName();
+
+    /**
+     * The hazelcastMode option of the Hazelcast components, to connect to this service as a client instead of starting
+     * a member. Without more configuration, a Hazelcast client looks for the default port and cluster name, so this is
+     * null for a service with another port.
+     */
+    default String hazelcastMode() {
+        return port() == HazelcastProperties.DEFAULT_PORT
+                && HazelcastProperties.DEFAULT_CLUSTER_NAME.equals(clusterName()) ? "client" : null;
     }
 
-    default String hazelcastInstanceName() {
-        return "camel-hazelcast";
+    default String endpointUri() {
+        return "hazelcast-map:default";
     }
 }

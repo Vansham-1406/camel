@@ -19,6 +19,13 @@ package org.apache.camel.test.infra.hazelcast.common;
 
 public final class HazelcastProperties {
 
+    public static final String HAZELCAST_HOST = "hazelcast.host";
+    public static final String HAZELCAST_PORT = "hazelcast.port";
+    public static final String HAZELCAST_CLUSTER_NAME = "hazelcast.cluster.name";
+
+    public static final int DEFAULT_PORT = 5701;
+    public static final String DEFAULT_CLUSTER_NAME = "dev";
+
     private HazelcastProperties() {
 
     }

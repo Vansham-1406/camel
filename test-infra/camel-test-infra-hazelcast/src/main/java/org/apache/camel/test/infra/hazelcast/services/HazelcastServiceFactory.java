@@ -31,6 +31,21 @@ public final class HazelcastServiceFactory {
         public Config createConfiguration(String name, int port, String instanceName, String componentName) {
             return getService().createConfiguration(name, port, instanceName, componentName);
         }
+
+        @Override
+        public String host() {
+            return getService().host();
+        }
+
+        @Override
+        public int port() {
+            return getService().port();
+        }
+
+        @Override
+        public String clusterName() {
+            return getService().clusterName();
+        }
     }
 
     private HazelcastServiceFactory() {
@@ -61,6 +76,19 @@ public final class HazelcastServiceFactory {
         }
     }
 
+    /**
+     * The tests start their own members with {@link #createConfiguration}, so this service does not start one.
+     */
     public static class HazelcastEmbeddedService extends HazelcastEmbeddedInfraService implements HazelcastService {
+
+        @Override
+        public void registerProperties() {
+            // NO-OP
+        }
+
+        @Override
+        public void initialize() {
+            // NO-OP
+        }
     }
 }

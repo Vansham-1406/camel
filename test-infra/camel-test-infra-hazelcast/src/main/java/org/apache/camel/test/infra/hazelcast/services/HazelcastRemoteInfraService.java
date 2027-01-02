@@ -17,6 +17,7 @@
 package org.apache.camel.test.infra.hazelcast.services;
 
 import com.hazelcast.config.Config;
+import org.apache.camel.test.infra.hazelcast.common.HazelcastProperties;
 
 public class HazelcastRemoteInfraService implements HazelcastInfraService {
 
@@ -33,6 +34,21 @@ public class HazelcastRemoteInfraService implements HazelcastInfraService {
     @Override
     public void shutdown() {
         // NO-OP
+    }
+
+    @Override
+    public String host() {
+        return System.getProperty(HazelcastProperties.HAZELCAST_HOST);
+    }
+
+    @Override
+    public int port() {
+        return Integer.getInteger(HazelcastProperties.HAZELCAST_PORT, HazelcastProperties.DEFAULT_PORT);
+    }
+
+    @Override
+    public String clusterName() {
+        return System.getProperty(HazelcastProperties.HAZELCAST_CLUSTER_NAME, HazelcastProperties.DEFAULT_CLUSTER_NAME);
     }
 
     @Override
