@@ -80,7 +80,12 @@ public final class ConsulKeyValueConsumer extends AbstractConsulConsumer<KeyValu
         @Override
         public void onComplete(ConsulResponse<T> consulResponse) {
             if (isRunAllowed()) {
-                onResponse(consulResponse.getResponse());
+                try {
+                    onResponse(consulResponse.getResponse());
+                } catch (Exception e) {
+                    onError(e);
+                }
+                // only an answer starts the next query, so do it also when this answer could not be handled
                 setIndex(consulResponse.getIndex());
                 watch();
             }
@@ -157,7 +162,10 @@ public final class ConsulKeyValueConsumer extends AbstractConsulConsumer<KeyValu
 
         @Override
         public void onResponse(List<Value> values) {
-            values.forEach(this::onValue);
+            // null when there is no key with this prefix
+            if (values != null) {
+                values.forEach(this::onValue);
+            }
         }
     }
 }

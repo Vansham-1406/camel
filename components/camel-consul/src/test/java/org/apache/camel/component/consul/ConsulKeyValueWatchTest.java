@@ -36,9 +36,11 @@ import org.kiwiproject.consul.model.kv.ImmutableValue;
 import org.kiwiproject.consul.model.kv.Value;
 import org.kiwiproject.consul.option.QueryOptions;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
@@ -53,6 +55,7 @@ public class ConsulKeyValueWatchTest extends CamelTestSupport {
 
     private final KeyValueClient keyValueClient = mock(KeyValueClient.class);
     private final List<ConsulResponseCallback<Optional<Value>>> queries = new CopyOnWriteArrayList<>();
+    private final List<ConsulResponseCallback<List<Value>>> recursiveQueries = new CopyOnWriteArrayList<>();
 
     @BindToRegistry("consul")
     public Consul consul() {
@@ -90,6 +93,61 @@ public class ConsulKeyValueWatchTest extends CamelTestSupport {
         mock.assertIsSatisfied();
     }
 
+    @Test
+    public void testRecursiveWatchGoesOnWhenThereIsNoKey() throws Exception {
+        MockEndpoint mock = startRecursiveRoute();
+
+        // Consul has no key with this prefix: the client gives null
+        recursiveQueries.get(0).onComplete(recursiveResponse(null, 1));
+        assertEquals(2, recursiveQueries.size(), "the consumer must query again");
+
+        mock.expectedBodiesReceived("bar");
+        recursiveQueries.get(1).onComplete(recursiveResponse(List.of(value("bar", 2)), 2));
+        mock.assertIsSatisfied();
+
+        // the last key is deleted, and then there is one again
+        recursiveQueries.get(2).onComplete(recursiveResponse(null, 3));
+        mock.reset();
+        mock.expectedBodiesReceived("baz");
+        recursiveQueries.get(3).onComplete(recursiveResponse(List.of(value("baz", 4)), 4));
+        mock.assertIsSatisfied();
+    }
+
+    @Test
+    public void testWatchGoesOnAfterAnAnswerThatCannotBeHandled() throws Exception {
+        MockEndpoint endpoint = startRecursiveRoute();
+
+        List<Value> broken = mock();
+        doThrow(new IllegalStateException("Forced")).when(broken).forEach(any());
+        recursiveQueries.get(0).onComplete(recursiveResponse(broken, 1));
+        assertEquals(2, recursiveQueries.size(), "the consumer must query again");
+
+        endpoint.expectedBodiesReceived("bar");
+        recursiveQueries.get(1).onComplete(recursiveResponse(List.of(value("bar", 2)), 2));
+        endpoint.assertIsSatisfied();
+    }
+
+    private MockEndpoint startRecursiveRoute() throws Exception {
+        doAnswer(inv -> {
+            recursiveQueries.add(inv.getArgument(2));
+            return null;
+        }).when(keyValueClient).getValues(eq(KEY), any(QueryOptions.class), any());
+
+        context.addRoutes(new RouteBuilder() {
+            @Override
+            public void configure() {
+                fromF("consul:kv?key=%s&valueAsString=true&recursive=true&consulClient=#consul", KEY).to("mock:kv");
+            }
+        });
+        context.start();
+        assertEquals(1, recursiveQueries.size());
+        return getMockEndpoint("mock:kv");
+    }
+
+    private static ConsulResponse<List<Value>> recursiveResponse(List<Value> values, long index) {
+        return new ConsulResponse<>(values, 0, true, BigInteger.valueOf(index), (String) null, (String) null);
+    }
+
     private void addRoute() throws Exception {
         context.addRoutes(new RouteBuilder() {
             @Override
@@ -105,7 +163,12 @@ public class ConsulKeyValueWatchTest extends CamelTestSupport {
     }
 
     private static ConsulResponse<Optional<Value>> response(String value, long index) {
-        Value v = ImmutableValue.builder()
+        return new ConsulResponse<>(
+                Optional.of(value(value, index)), 0, true, BigInteger.valueOf(index), (String) null, (String) null);
+    }
+
+    private static Value value(String value, long index) {
+        return ImmutableValue.builder()
                 .key(KEY)
                 .value(Base64.getEncoder().encodeToString(value.getBytes()))
                 .createIndex(1)
@@ -113,6 +176,5 @@ public class ConsulKeyValueWatchTest extends CamelTestSupport {
                 .lockIndex(0)
                 .flags(0)
                 .build();
-        return new ConsulResponse<>(Optional.of(v), 0, true, BigInteger.valueOf(index), (String) null, (String) null);
     }
 }
