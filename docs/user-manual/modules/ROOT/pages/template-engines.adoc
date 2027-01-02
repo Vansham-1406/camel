@@ -79,7 +79,7 @@ we send you:
 
 Templates are on the classpath, such as in `src/main/resources`. For a file elsewhere, write `freemarker:file:templates/mail.ftl`.
 
-[summary="The same e-mail template for each engine: Mustache, Velocity, Thymeleaf, JTE, MVEL, StringTemplate and Chunk",summary-hash=d479a82d]
+[summary="The same e-mail template for each engine: Mustache, Velocity, Thymeleaf, JTE, MVEL, StringTemplate and Chunk",summary-hash=5ea8a4bd]
 == The same template in each engine
 
 [tabs]
@@ -144,8 +144,7 @@ JTE::
 Hello ${order.get("customer").toString()},
 
 we send you:
-@for(var item : (List<Map<String, Object>>) order.get("items"))
-- ${item.get("quantity").toString()} x ${item.get("name").toString()}
+@for(var item : (List<Map<String, Object>>) order.get("items"))- ${item.get("quantity").toString()} x ${item.get("name").toString()}
 @endfor
 ----
 
@@ -235,9 +234,12 @@ For one or two lines, no engine is needed: xref:components:languages:simple-lang
 
 To make many routes from one, see xref:route-template.adoc[Route Templates]. This is another kind of template.
 
-[summary="Untrusted input in HTML must be escaped; allowTemplateFromHeader stays off so a sender cannot choose the template",summary-hash=853564e3]
+[summary="Untrusted input in HTML must be escaped; allowTemplateFromHeader stays off so a sender cannot choose the template",summary-hash=f36a7175]
 == Security
 
-* When you write HTML or XML, escape the data, so a customer cannot put a script into your page. Mustache and Thymeleaf do this on their own, with `+{{name}}+` and `th:text`. With
-FreeMarker, give the file the extension `ftlh`: `mail.ftlh`. The others need a function of the engine for it.
+* When you write HTML or XML, escape the data, so a customer cannot put a script into your page:
+** Mustache, with `+{{name}}+`, and Thymeleaf, with `th:text`, do this on their own
+** FreeMarker does it for all values when the first line of the template is `<#ftl output_format="HTML">`
+** JTE does it for all values with `camel.component.jte.content-type=Html`
+** Chunk and Velocity need a function for each value. The page of the component shows it
 * Leave the option `allowTemplateFromHeader` off. With it, a message header can say which template to run, and a template can run code.

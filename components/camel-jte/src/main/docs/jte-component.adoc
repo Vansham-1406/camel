@@ -9,35 +9,335 @@
 :component-header: Only producer is supported
 :category: transformation
 
-The *jte:* component allows for processing a message using a
-https://jte.gg/[JTE] template. The JTE is a Java Template Engine, which
-means you write templates that resemble Java code, which in fact gets
-transformed into .java source files that gets compiled to have very
-fast performance.
-
-Only use this component if you are familiar with Java programming.
+Make a text, such as an e-mail or a web page, from a https://jte.gg/[JTE] template and the data of the message. A template is almost Java code. JTE compiles it to a Java class, which makes it very fast.
 
 include::partial$component-facts.adoc[]
 
-[summary="jte:templateName URI, a classpath template or a remote URL such as file:; the tables of options and headers",summary-hash=200d7625]
-== URI format
+xref:manual::template-engines.adoc[Template Engines] shows the same template in all engines, and which one to choose.
 
+[summary="file:orders, unmarshal json, jte:mail.jte, file:mails; order JSON, the template and the result",summary-hash=71a241e2]
+== [[_usage]][[_examples]]Example
+
+This route makes an e-mail from each order:
+
+[tabs]
+====
+Java::
++
+[source,java]
 ----
-jte:templateName[?options]
+from("file:orders")
+    .unmarshal().json()
+    .to("jte:mail.jte")
+    .to("file:mails?fileName=${file:name.noext}.txt");
 ----
 
-include::partial$component-options-links.adoc[]
+XML::
++
+[source,xml]
+----
+<route>
+  <from uri="file:orders"/>
+  <unmarshal>
+    <json/>
+  </unmarshal>
+  <to uri="jte:mail.jte"/>
+  <to uri="file:mails?fileName=${file:name.noext}.txt"/>
+</route>
+----
 
-Where *templateName* is the classpath-local URI of the template to
-invoke; or the complete URL of the remote template (e.g.:
-`\file://folder/myfile.jte`).
+YAML::
++
+[source,yaml]
+----
+- route:
+    from:
+      uri: file:orders
+      steps:
+        - unmarshal:
+            json: {}
+        - to:
+            uri: jte:mail.jte
+        - to:
+            uri: file:mails
+            parameters:
+              fileName: "${file:name.noext}.txt"
+----
+====
 
+The order, the template, and the result:
 
-[summary="The JTE Model context, templates from headers, and reloading or precompiling templates",summary-hash=e3b0c442]
-== Usage
+.orders/1.json
+[source,json]
+----
+{"customer": "Ann", "total": 1120.5, "paid": true,
+ "items": [{"name": "Pen", "quantity": 2}, {"name": "Ink", "quantity": 1}]}
+----
 
-[summary="Model keys exchange, headers, body, strBody(), header(key), exchangeProperty(key); allowContextMapAll; own model in the CamelJteDataModel header",summary-hash=43465970]
-=== JTE Context
+.mail.jte
+[source,text]
+----
+@import org.apache.camel.component.jte.Model
+@import java.util.*
+@param Model model
+!{var order = (Map<String, Object>) model.body;}
+Hello ${(String) order.get("customer")},
+
+we send you:
+@for(var item : (List<Map<String, Object>>) order.get("items"))- ${item.get("quantity").toString()} x ${item.get("name").toString()}
+@endfor
+----
+
+.mails/1.txt
+[source,text]
+----
+Hello Ann,
+
+we send you:
+- 2 x Pen
+- 1 x Ink
+----
+
+`unmarshal` makes a `Map` of the JSON, and the template gets the body from it.
+
+[summary="Syntax table of JTE: field of the body, header, variable, condition, list, missing value, comment",summary-hash=179cbc7d]
+== What You Write in a Template
+
+[cols="2,5",options="header"]
+|===
+| You want | You write
+
+| The whole body as text
+| `+${model.strBody()}+`
+
+| A header
+| `+${model.header("country")}+`
+
+| A field of a `Map`
+| `+${(String) order.get("customer")}+`
+
+| If and else
+| `+@if((Double) order.get("total") > 100)Large@elseSmall@endif+`
+
+| A list
+| `+@for(var item : (List<Map<String, Object>>) order.get("items"))${item.get("name").toString()}, @endfor+`
+
+| A text when the value is missing
+| `+${order.get("phone") != null ? order.get("phone").toString() : "no phone"}+`
+
+| A number with two decimals
+| `+${String.format("%.2f", order.get("total"))}+`
+
+| A comment
+| `+<%-- not in the result --%>+`
+|===
+
+* Each template begins with the two lines `+@import org.apache.camel.component.jte.Model+` and `+@param Model model+`
+* Java must know the type of each value, so the example has casts such as `(String)`. They are not needed when the body is an object of your own class: `+!{var order = (com.acme.Order) model.body;}+` and then `+${order.customer()}+`
+* A header that is missing gives nothing, and no error
+
+For more, see the https://jte.gg/syntax/[syntax of JTE].
+
+[summary="Template on the classpath, in a file, or from a URL; contentCache=false reads a changed template again",summary-hash=3588c723]
+== Where the Templates Are
+
+[cols="3,4",options="header"]
+|===
+| You write | Camel reads
+
+| `jte:mails/mail.jte`
+| The file `mails/mail.jte` on the classpath, such as in `src/main/resources/mails`
+
+| `jte:file:/etc/shop/mail.jte`
+| This file
+
+| `jte:https://example.com/mail.jte`
+| This address
+|===
+
+Camel reads a template once. While you work on it, add `contentCache=false`. Each message then uses the template as it is now.
+
+A template can use another one, such as the same footer for all mails: `+@template.footer()+`. This is the template `footer.jte` on the classpath.
+
+[summary="content-type Html escapes all values; unsafe for trusted HTML",summary-hash=a8eed3f1]
+== Data in HTML and XML
+
+By default, JTE writes the data as it is. For HTML, turn on the escaping for all templates, in `application.properties`:
+
+[source,properties]
+----
+camel.component.jte.content-type = Html
+----
+
+Then a user cannot put a script into your page. JTE also checks the HTML when it compiles the template. A value that is HTML already, and that you trust, needs `+$unsafe{...}+`.
+
+[summary="CamelJteDataModel with allowTemplateFromHeader=true: an object of your own class as the parameter of the template",summary-hash=89deb106]
+== Your Own Class as the Parameter
+
+With the header `CamelJteDataModel`, the template gets your own object in place of the `Model`. It then begins with your class, such as `+@param com.acme.Order order+`. The option `allowTemplateFromHeader` must be on for it:
+
+[tabs]
+====
+Java::
++
+[source,java]
+----
+from("direct:mail")
+    .setHeader("CamelJteDataModel", simple("${body}"))
+    .to("jte:mail.jte?allowTemplateFromHeader=true")
+    .to("file:mails");
+----
+
+XML::
++
+[source,xml]
+----
+<route>
+  <from uri="direct:mail"/>
+  <setHeader name="CamelJteDataModel">
+    <simple>${body}</simple>
+  </setHeader>
+  <to uri="jte:mail.jte?allowTemplateFromHeader=true"/>
+  <to uri="file:mails"/>
+</route>
+----
+
+YAML::
++
+[source,yaml]
+----
+- route:
+    from:
+      uri: direct:mail
+      steps:
+        - setHeader:
+            name: CamelJteDataModel
+            expression:
+              simple:
+                expression: "${body}"
+        - to:
+            uri: jte:mail.jte
+            parameters:
+              allowTemplateFromHeader: true
+        - to:
+            uri: file:mails
+----
+====
+
+[summary="toD with the name of the template from a header; CamelJteTemplate header with allowTemplateFromHeader=true for a template from a database",summary-hash=85e5c37c]
+== Choose the Template from the Message
+
+With `toD`, the name of the template can have a value of the message, such as the language:
+
+[tabs]
+====
+Java::
++
+[source,java]
+----
+from("direct:mail")
+    .toD("jte:mail-${header.lang}.jte")
+    .to("file:mails");
+----
+
+XML::
++
+[source,xml]
+----
+<route>
+  <from uri="direct:mail"/>
+  <toD uri="jte:mail-${header.lang}.jte"/>
+  <to uri="file:mails"/>
+</route>
+----
+
+YAML::
++
+[source,yaml]
+----
+- route:
+    from:
+      uri: direct:mail
+      steps:
+        - toD:
+            uri: jte:mail-${header.lang}.jte
+        - to:
+            uri: file:mails
+----
+====
+
+The text of the template can also come from somewhere else, such as a database. Put it into the header `CamelJteTemplate`, and turn on `allowTemplateFromHeader`. The name in the URI is not used then:
+
+[tabs]
+====
+Java::
++
+[source,java]
+----
+from("direct:mail-from-database")
+    .setHeader("CamelJteTemplate", simple("${variable.template}"))
+    .to("jte:database?allowTemplateFromHeader=true")
+    .to("file:mails");
+----
+
+XML::
++
+[source,xml]
+----
+<route>
+  <from uri="direct:mail-from-database"/>
+  <setHeader name="CamelJteTemplate">
+    <simple>${variable.template}</simple>
+  </setHeader>
+  <to uri="jte:database?allowTemplateFromHeader=true"/>
+  <to uri="file:mails"/>
+</route>
+----
+
+YAML::
++
+[source,yaml]
+----
+- route:
+    from:
+      uri: direct:mail-from-database
+      steps:
+        - setHeader:
+            name: CamelJteTemplate
+            expression:
+              simple:
+                expression: "${variable.template}"
+        - to:
+            uri: jte:database
+            parameters:
+              allowTemplateFromHeader: true
+        - to:
+            uri: file:mails
+----
+====
+
+CAUTION: Do this only when your route sets the name or the text. A user who can choose the template can read your files, and can run code in your application. So check a header that comes from outside, for example with xref:eips:choice-eip.adoc[Choice], and remove the headers `CamelJte*` at the start of the route.
+
+[summary="jte compiles at run time and needs a JDK; preCompile=true with classes made by the jte Maven plugin for a JRE",summary-hash=21a4df32]
+== Compile the Templates in the Build
+
+JTE compiles a template when the first message uses it. This needs a JDK, not only a JRE, on the machine where the application runs. To find errors earlier, and to run with a JRE, compile the templates in your build, with the https://jte.gg/pre-compiling/[Maven or Gradle plugin of JTE]. Then tell Camel to use the classes:
+
+[source,properties]
+----
+camel.component.jte.pre-compile = true
+camel.component.jte.work-dir = jte-classes
+----
+
+Without `preCompile`, JTE writes the classes into the folder `jte-classes`, where the application runs. Choose another one with `work-dir`.
+
+[discrete]
+== The exact rules
+
+The rest of the page is for looking up.
+
+[summary="Fields and methods of Model: body, headers, strBody(), header(key), exchange and exchangeProperty(key) with allowContextMapAll",summary-hash=43465970]
+== [[_jte_context]]The Data a Template Gets
 
 Camel will provide exchange information in the JTE context, as a `org.apache.camel.component.jte.Model` class
 with the following information:
@@ -65,7 +365,7 @@ message header with the key "*CamelJteDataModel*". The template then takes this 
 as its parameter instead of the `Model`.
 
 [summary="With allowTemplateFromHeader=true, headers override the template resource or content; each CamelJteTemplate text is compiled once and kept",summary-hash=665fbefa]
-=== Dynamic templates
+== Dynamic templates
 
 Camel provides two headers by which you can define a different resource
 location for a template or the template content itself. If any of these
@@ -76,7 +376,7 @@ Each distinct template text from the `CamelJteTemplate` header is compiled once,
 until the component stops. So the templates in this header should come from a small, known set.
 
 [summary="Compiled templates are kept; contentCache=false reloads changed templates, not included ones; preCompile=true needs a precompiled resourceUri",summary-hash=9f806461]
-=== Reloading templates
+== Reloading templates
 
 The component compiles a template the first time an endpoint renders it, and keeps the compiled template. With
 `contentCache=false` on the endpoint, the endpoint loads its template again for each message, and the template is
@@ -86,53 +386,14 @@ loaded again.
 With `preCompile=true`, the templates are precompiled, so `contentCache` has no effect, and the `resourceUri` must be
 the name of a precompiled template, without a scheme such as `classpath:` or `ref:`.
 
-[summary="A REST get route rendering jte:com/acme/response.jte in Java, XML and YAML, and the template reading model.header for the id",summary-hash=5b8ffdb8]
-== Examples
+[summary="jte:templateName with options; the tables of component and endpoint options and headers",summary-hash=70805f52]
+== URI format
 
-For example, you could use something like:
-
-[tabs]
-====
-Java::
-+
-[source,java]
 ----
-from("rest:get:item/{id}")
-    .to("jte:com/acme/response.jte");
+jte:templateName[?options]
 ----
 
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="rest:get:item/{id}"/>
-  <to uri="jte:com/acme/response.jte"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: rest:get:item/{id}
-      steps:
-        - to:
-            uri: jte:com/acme/response.jte
-----
-====
-
-To use a JTE template to formulate a response to the REST get call:
-
-[source,text]
-----
-@import org.apache.camel.component.jte.Model
-@param Model model
-
-The item ${model.header("id")} is being processed.
-----
+include::partial$component-options-links.adoc[]
 
 // component options: START
 include::partial$component-configure-options.adoc[]

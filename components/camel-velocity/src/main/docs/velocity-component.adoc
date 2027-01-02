@@ -9,89 +9,321 @@
 :component-header: Only producer is supported
 :category: transformation
 
-The Velocity component allows you to process a message using an
-http://velocity.apache.org/[Apache Velocity] template. This can be ideal
-when using Templating to generate responses for
-requests.
+Make a text, such as an e-mail or a web page, from a https://velocity.apache.org/[Velocity] template and the data of the message. Its language is small: values, conditions and loops.
 
 include::partial$component-facts.adoc[]
 
-[summary="velocity:templateName, classpath or file URL; tables of options and headers; headers set in the template, $headers.put, allowContextMapAll",summary-hash=9cef9046]
-== URI format
+xref:manual::template-engines.adoc[Template Engines] shows the same template in all engines, and which one to choose.
 
-----
-velocity:templateName[?options]
-----
+[summary="file:orders, unmarshal json, velocity:mail.vm, file:mails; order JSON, the template and the result",summary-hash=dbad4ee5]
+== [[_usage]][[_examples]][[_the_email_example]]Example
 
-include::partial$component-options-links.adoc[]
+This route makes an e-mail from each order:
 
-Where *templateName* is the classpath-local URI of the template to
-invoke; or the complete URL of the remote template (e.g.:
-`\file://folder/myfile.vm`).
-
-
-Headers set during the Velocity evaluation are kept on the message, so a
-template can return values to the route as headers.
-
-For example, to set the header `fruit` in the Velocity template:
-
-----
-$headers.put("fruit", "Apple")
-----
-
-The `fruit` header is now set on the message after the velocity endpoint.
-With `allowContextMapAll=true`, the template can also use `$in.setHeader("fruit", "Apple")`,
-as the `in` entry is only in the Velocity context with that option.
-
-[summary="Velocity context entries, Velocity Tools, hot reloading, included templates, logging and dynamic templates from headers",summary-hash=e3b0c442]
-== Usage
-
-[summary="Context keys body, headers, variables, exception; exchange, camelContext, in, out only with allowContextMapAll; CamelVelocityContext header",summary-hash=07a01dbe]
-=== Velocity Context
-
-Camel will provide exchange information in the Velocity context (just a
-`Map`).
-The `Exchange` is transferred as:
-The `body`, `header`, `headers`, `variable`, `variables` and `exception` entries are always
-there; the others only when the endpoint has `allowContextMapAll=true`.
-
-[width="100%",cols="10%,90%",options="header",]
-|=======================================================================
-|key |value
-
-|`exchange` |The `Exchange` itself.
-
-|`exchange.properties` |The `Exchange` properties.
-
-|`variables` |The variables
-
-|`headers` |The headers of the In message.
-
-|`camelContext` |The Camel Context instance.
-
-|`request` |The In message.
-
-|`in` |The In message.
-
-|`body` |The In message body.
-
-|`out` |The Out message (only for InOut message exchange pattern).
-
-|`response` |The Out message (only for InOut message exchange pattern).
-|=======================================================================
-
-You can set up a custom Velocity Context yourself by
-setting property `allowTemplateFromHeader=true` and setting the message header `CamelVelocityContext` just like this
-
-._Java-only: programmatic VelocityContext creation and header manipulation_
+[tabs]
+====
+Java::
++
 [source,java]
 ----
-VelocityContext velocityContext = new VelocityContext(variableMap);
-exchange.getIn().setHeader("CamelVelocityContext", velocityContext);
+from("file:orders")
+    .unmarshal().json()
+    .to("velocity:mail.vm")
+    .to("file:mails?fileName=${file:name.noext}.txt");
 ----
 
+XML::
++
+[source,xml]
+----
+<route>
+  <from uri="file:orders"/>
+  <unmarshal>
+    <json/>
+  </unmarshal>
+  <to uri="velocity:mail.vm"/>
+  <to uri="file:mails?fileName=${file:name.noext}.txt"/>
+</route>
+----
+
+YAML::
++
+[source,yaml]
+----
+- route:
+    from:
+      uri: file:orders
+      steps:
+        - unmarshal:
+            json: {}
+        - to:
+            uri: velocity:mail.vm
+        - to:
+            uri: file:mails
+            parameters:
+              fileName: "${file:name.noext}.txt"
+----
+====
+
+The order, the template, and the result:
+
+.orders/1.json
+[source,json]
+----
+{"customer": "Ann", "total": 1120.5, "paid": true,
+ "items": [{"name": "Pen", "quantity": 2}, {"name": "Ink", "quantity": 1}]}
+----
+
+.mail.vm
+[source,text]
+----
+Hello ${body.customer},
+
+we send you:
+#foreach($item in $body.items)
+- ${item.quantity} x ${item.name}
+#end
+----
+
+.mails/1.txt
+[source,text]
+----
+Hello Ann,
+
+we send you:
+- 2 x Pen
+- 1 x Ink
+----
+
+`unmarshal` makes a `Map` of the JSON, so the template can use the names in it. This works with an object of your own class too: `body.customer` calls `getCustomer()`.
+
+[summary="Syntax table of Velocity: field of the body, header, variable, condition, list, missing value, comment",summary-hash=91e2fe15]
+== What You Write in a Template
+
+[cols="2,5",options="header"]
+|===
+| You want | You write
+
+| A field of the body
+| `+${body.customer}+`
+
+| The whole body, when it is text
+| `+${body}+`
+
+| A header
+| `+${headers.country}+`, `+$headers['X-Id']+`
+
+| A variable
+| `+${variables.shop}+`
+
+| If and else
+| `+#if($body.total > 100)Large#{else}Small#end+`
+
+| A list, with a comma between
+| `+#foreach($item in $body.items)${item.name}#if($foreach.hasNext), #end#end+`
+
+| A text when the value is missing
+| `+${body.phone\|'no phone'}+`
+
+| Nothing when the value is missing
+| `+$!{body.phone}+`
+
+| A comment
+| `+#* not in the result *#+`
+|===
+
+* When a value is missing, the result has the text of the template, such as `+${body.phone}+`. Use one of the two ways in the table
+* Velocity has no format for numbers and dates of its own. Use the `NumberTool` or `DateTool` of the Velocity Tools, in the same way as the `EscapeTool` in <<_using_velocity_tools_such_as_escapetool>>
+
+For more, see the https://velocity.apache.org/engine/2.4.1/user-guide.html[user guide of Velocity].
+
+[summary="Template on the classpath, in a file, or from a URL; contentCache=false reads a changed template again",summary-hash=e0e807f7]
+== [[_hot_reloading]]Where the Templates Are
+
+[cols="3,4",options="header"]
+|===
+| You write | Camel reads
+
+| `velocity:mails/mail.vm`
+| The file `mails/mail.vm` on the classpath, such as in `src/main/resources/mails`
+
+| `velocity:file:/etc/shop/mail.vm`
+| This file
+
+| `velocity:https://example.com/mail.vm`
+| This address
+|===
+
+Camel reads a template once. While you work on it, add `contentCache=false`. Each message then uses the template as it is now.
+
+A template can use another one, such as the same footer for all mails: `+#parse("footer.vm")+`. Velocity looks for it in the folder where the application runs, and on the classpath.
+
+[summary="Velocity does not escape; use the EscapeTool",summary-hash=e657b7be]
+== Data in HTML and XML
+
+Velocity writes the data as it is. So in HTML or XML, a user can put a script into your page. Escape each value with the `EscapeTool` of the Velocity Tools, see <<_using_velocity_tools_such_as_escapetool>>.
+
+[summary="setVariable before the template; the template reads variables.phone",summary-hash=78dfdc51]
+== More Data for the Template
+
+When the template needs more than the message, put it into a variable first. The template uses it as `+${variables.phone}+`:
+
+[tabs]
+====
+Java::
++
+[source,java]
+----
+from("direct:mail")
+    .setVariable("phone", constant("+45 12 34 56 78"))
+    .to("velocity:mail.vm")
+    .to("file:mails");
+----
+
+XML::
++
+[source,xml]
+----
+<route>
+  <from uri="direct:mail"/>
+  <setVariable name="phone">
+    <constant>+45 12 34 56 78</constant>
+  </setVariable>
+  <to uri="velocity:mail.vm"/>
+  <to uri="file:mails"/>
+</route>
+----
+
+YAML::
++
+[source,yaml]
+----
+- route:
+    from:
+      uri: direct:mail
+      steps:
+        - setVariable:
+            name: phone
+            expression:
+              constant:
+                expression: "+45 12 34 56 78"
+        - to:
+            uri: velocity:mail.vm
+        - to:
+            uri: file:mails
+----
+====
+
+The value can also come from a database or a service, see xref:manual::variables.adoc[Variables].
+
+[summary="toD with the name of the template from a header; CamelVelocityTemplate header with allowTemplateFromHeader=true for a template from a database",summary-hash=d6eb782f]
+== Choose the Template from the Message
+
+With `toD`, the name of the template can have a value of the message, such as the language:
+
+[tabs]
+====
+Java::
++
+[source,java]
+----
+from("direct:mail")
+    .toD("velocity:mail-${header.lang}.vm")
+    .to("file:mails");
+----
+
+XML::
++
+[source,xml]
+----
+<route>
+  <from uri="direct:mail"/>
+  <toD uri="velocity:mail-${header.lang}.vm"/>
+  <to uri="file:mails"/>
+</route>
+----
+
+YAML::
++
+[source,yaml]
+----
+- route:
+    from:
+      uri: direct:mail
+      steps:
+        - toD:
+            uri: velocity:mail-${header.lang}.vm
+        - to:
+            uri: file:mails
+----
+====
+
+The text of the template can also come from somewhere else, such as a database. Put it into the header `CamelVelocityTemplate`, and turn on `allowTemplateFromHeader`. The name in the URI is not used then:
+
+[tabs]
+====
+Java::
++
+[source,java]
+----
+from("direct:mail-from-database")
+    .setHeader("CamelVelocityTemplate", simple("${variable.template}"))
+    .to("velocity:database?allowTemplateFromHeader=true")
+    .to("file:mails");
+----
+
+XML::
++
+[source,xml]
+----
+<route>
+  <from uri="direct:mail-from-database"/>
+  <setHeader name="CamelVelocityTemplate">
+    <simple>${variable.template}</simple>
+  </setHeader>
+  <to uri="velocity:database?allowTemplateFromHeader=true"/>
+  <to uri="file:mails"/>
+</route>
+----
+
+YAML::
++
+[source,yaml]
+----
+- route:
+    from:
+      uri: direct:mail-from-database
+      steps:
+        - setHeader:
+            name: CamelVelocityTemplate
+            expression:
+              simple:
+                expression: "${variable.template}"
+        - to:
+            uri: velocity:database
+            parameters:
+              allowTemplateFromHeader: true
+        - to:
+            uri: file:mails
+----
+====
+
+CAUTION: Do this only when your route sets the name or the text. A user who can choose the template can read your files, and can run code in your application. So check a header that comes from outside, for example with xref:eips:choice-eip.adoc[Choice], and remove the headers `CamelVelocity*` at the start of the route.
+
+[summary="headers.put in the template sets a header of the message",summary-hash=4303534a]
+== Set a Header in the Template
+
+A template can set a header, such as the subject of the mail. It is on the message after the template:
+
+[source,text]
+----
+$!headers.put("Subject", "Your order")
+----
+
+Without the `!`, the result has this line as text too. With `allowContextMapAll=true`, `+$in.setHeader("Subject", "Your order")+` does the same.
+
 [summary="Pass an EscapeTool in an exchange variable, velocity-tools-generic dependency; esc.xml, html, json, sql, url in the template; Java, XML, YAML",summary-hash=dbe94aee]
-=== Using Velocity Tools such as EscapeTool
+== Using Velocity Tools such as EscapeTool
 
 Anything you store in an exchange variable is available to the template via `$variables`.
 This makes it easy to hand
@@ -173,32 +405,70 @@ The same works with `$variables.esc.html(...)`, `$variables.esc.json(...)`, `$va
 TIP: A message header works the same way (`setHeader("esc", constant(new EscapeTool()))` and `$headers.esc` in the template),
 but a variable keeps the tool out of the message, so it is not sent along to the next endpoint.
 
-[summary="contentCache=true by default loads the template once; contentCache=false reloads it for each message, file and classpath",summary-hash=dd09a490]
-=== Hot reloading
+[discrete]
+== The exact rules
 
-By default, `contentCache` is `true`: Camel loads the Velocity template
-resource only once, and changes to the resource are not picked up. This
-suits production, where the resource never changes.
+The rest of the page is for looking up.
 
-To hot reload the template, set `contentCache=false`. Camel then loads the
-resource again for each message, for both file and classpath resources
-(expanded jar).
+[summary="Names in the context: body, headers, variables, exception; more with allowContextMapAll",summary-hash=8c1bf888]
+== [[_velocity_context]]The Data a Template Gets
+
+[cols="2,4",options="header"]
+|===
+| Name | What it is
+
+| `body`
+| The body
+
+| `headers`, `header`
+| The headers
+
+| `variables`, `variable`
+| The variables
+
+| `exception`
+| The exception, if there is one
+|===
+
+With `allowContextMapAll=true`, the template also gets these. It can then do everything that Camel can do, so use it only for templates that you trust:
+
+[cols="2,4",options="header"]
+|===
+| Name | What it is
+
+| `exchange`
+| The exchange
+
+| `exchangeProperties`, `exchangeProperty`
+| The properties of the exchange
+
+| `request`, `in`
+| The message
+
+| `response`, `out`
+| The answer, when the sender waits for one (InOut)
+
+| `camelContext`
+| The Camel context
+|===
+
+With `allowTemplateFromHeader=true`, the header `CamelVelocitySupplementalContext` adds the entries of a `Map` of your own to these, and `CamelVelocityContext` gives the template a `VelocityContext` in place of them.
 
 [summary="Templates loaded by #parse or #include are decoded as UTF-8 or by BOM; the encoding option does not apply",summary-hash=7bab864a]
-=== Included templates
+== Included templates
 
 Velocity decodes the templates that `#parse` or `#include` loads, from the file system or the classpath,
 as UTF-8 by default, or with the encoding of a byte order mark (BOM) at the start of the file.
 The `encoding` option of the endpoint does not apply to them.
 
 [summary="The engine logs to org.apache.camel.component.velocity.Velocity, covered by the org.apache.camel.component.velocity logger config",summary-hash=306ef5e1]
-=== Logging
+== Logging
 
 The Velocity engine logs to the logger `org.apache.camel.component.velocity.Velocity`,
 so the logging configuration of `org.apache.camel.component.velocity` also applies to it.
 
 [summary="With allowTemplateFromHeader=true, the CamelVelocityResourceUri and CamelVelocityTemplate headers override the endpoint template",summary-hash=3ad942ae]
-=== Dynamic templates
+== Dynamic templates
 
 Camel provides two headers by which you can define a different resource
 location for a template or the template content itself. If any of these
@@ -215,311 +485,14 @@ endpoint configured.
 |`CamelVelocityTemplate` |String |The template to use instead of the endpoint configured.
 |=======================================================================
 
-[summary="Java, XML and YAML: JMS reply via a template, InOnly to another queue, contentCache, file resource, CamelVelocityResourceUri and CamelVelocityTemplate",summary-hash=de218449]
-== Examples
+[summary="velocity:templateName with options; the tables of component and endpoint options and headers",summary-hash=5fb1e7d2]
+== URI format
 
-For example, you could use something like
-
-[tabs]
-====
-Java::
-+
-[source,java]
 ----
-from("activemq:My.Queue")
-    .to("velocity:com/acme/MyResponse.vm");
+velocity:templateName[?options]
 ----
 
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="activemq:My.Queue"/>
-  <to uri="velocity:com/acme/MyResponse.vm"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: activemq:My.Queue
-      steps:
-        - to:
-            uri: velocity:com/acme/MyResponse.vm
-----
-====
-
-To use a Velocity template to formulate a response to a message for
-InOut message exchanges (where there is a `JMSReplyTo` header).
-
-If you want to use InOnly and consume the message and send it to another
-destination, you could use the following route:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("activemq:My.Queue")
-    .to("velocity:com/acme/MyResponse.vm")
-    .to("activemq:Another.Queue");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="activemq:My.Queue"/>
-  <to uri="velocity:com/acme/MyResponse.vm"/>
-  <to uri="activemq:Another.Queue"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: activemq:My.Queue
-      steps:
-        - to:
-            uri: velocity:com/acme/MyResponse.vm
-        - to:
-            uri: activemq:Another.Queue
-----
-====
-
-And to use the content cache, e.g., for use in production, where the
-`.vm` template never changes:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("activemq:My.Queue")
-    .to("velocity:com/acme/MyResponse.vm?contentCache=true")
-    .to("activemq:Another.Queue");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="activemq:My.Queue"/>
-  <to uri="velocity:com/acme/MyResponse.vm?contentCache=true"/>
-  <to uri="activemq:Another.Queue"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: activemq:My.Queue
-      steps:
-        - to:
-            uri: velocity:com/acme/MyResponse.vm
-            parameters:
-              contentCache: true
-        - to:
-            uri: activemq:Another.Queue
-----
-====
-
-And a file-based resource:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("activemq:My.Queue")
-    .to("velocity:file://myfolder/MyResponse.vm?contentCache=true")
-    .to("activemq:Another.Queue");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="activemq:My.Queue"/>
-  <to uri="velocity:file://myfolder/MyResponse.vm?contentCache=true"/>
-  <to uri="activemq:Another.Queue"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: activemq:My.Queue
-      steps:
-        - to:
-            uri: velocity:file://myfolder/MyResponse.vm
-            parameters:
-              contentCache: true
-        - to:
-            uri: activemq:Another.Queue
-----
-====
-
-It's possible to specify what template the component
-should use dynamically via a header, so for example:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:in")
-    .setHeader("CamelVelocityResourceUri").constant("path/to/my/template.vm")
-    .to("velocity:dummy?allowTemplateFromHeader=true");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="direct:in"/>
-  <setHeader name="CamelVelocityResourceUri">
-    <constant>path/to/my/template.vm</constant>
-  </setHeader>
-  <to uri="velocity:dummy?allowTemplateFromHeader=true"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:in
-      steps:
-        - setHeader:
-            name: CamelVelocityResourceUri
-            expression:
-              constant:
-                expression: path/to/my/template.vm
-        - to:
-            uri: velocity:dummy
-            parameters:
-              allowTemplateFromHeader: true
-----
-====
-
-It's possible to specify a template directly as a header.
-The component should use it dynamically via a header, so for example:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:in")
-    .setHeader("CamelVelocityTemplate").constant("Hi this is a velocity template that can do templating ${body}")
-    .to("velocity:dummy?allowTemplateFromHeader=true");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="direct:in"/>
-  <setHeader name="CamelVelocityTemplate">
-    <constant>Hi this is a velocity template that can do templating ${body}</constant>
-  </setHeader>
-  <to uri="velocity:dummy?allowTemplateFromHeader=true"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:in
-      steps:
-        - setHeader:
-            name: CamelVelocityTemplate
-            expression:
-              constant:
-                expression: "Hi this is a velocity template that can do templating ${body}"
-        - to:
-            uri: velocity:dummy
-            parameters:
-              allowTemplateFromHeader: true
-----
-====
-
-[summary="Order confirmation letter.vm template using headers and body, with a Java unit test and MockEndpoint assertions",summary-hash=23cddd06]
-=== The Email Example
-
-In this sample, we want to use Velocity templating for an order
-confirmation email. The email template is laid out in Velocity as:
-
-.letter.vm
-[source,text]
-----
-Dear ${headers.lastName}, ${headers.firstName}
-
-Thanks for the order of ${headers.item}.
-
-Regards Camel Riders Bookstore
-${body}
-----
-
-And the java code (from an unit test):
-
-._Java-only: unit test with Exchange API, ProducerTemplate, MockEndpoint assertions, and RouteBuilder class_
-[source,java]
-----
-    private Exchange createLetter() {
-        Exchange exchange = context.getEndpoint("direct:a").createExchange();
-        Message msg = exchange.getIn();
-        msg.setHeader("firstName", "Claus");
-        msg.setHeader("lastName", "Ibsen");
-        msg.setHeader("item", "Camel in Action");
-        msg.setBody("PS: Next beer is on me, James");
-        return exchange;
-    }
-
-    @Test
-    public void testVelocityLetter() throws Exception {
-        MockEndpoint mock = getMockEndpoint("mock:result");
-        mock.expectedMessageCount(1);
-        mock.message(0).body(String.class).contains("Thanks for the order of Camel in Action");
-
-        template.send("direct:a", createLetter());
-
-        mock.assertIsSatisfied();
-    }
-
-    from("direct:a")
-        .to("velocity:org/apache/camel/component/velocity/letter.vm")
-        .to("mock:result");
-----
+include::partial$component-options-links.adoc[]
 
 // component options: START
 include::partial$component-configure-options.adoc[]
