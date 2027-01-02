@@ -19,6 +19,7 @@ package org.apache.camel.component.stax;
 import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringReader;
 import java.util.Iterator;
 import java.util.Map;
 
@@ -26,7 +27,6 @@ import jakarta.xml.bind.JAXBContext;
 import jakarta.xml.bind.JAXBException;
 import jakarta.xml.bind.Unmarshaller;
 
-import javax.xml.XMLConstants;
 import javax.xml.stream.XMLEventReader;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamException;
@@ -35,6 +35,8 @@ import javax.xml.stream.events.XMLEvent;
 import org.apache.camel.Exchange;
 import org.apache.camel.InvalidPayloadException;
 import org.apache.camel.RuntimeCamelException;
+import org.apache.camel.converter.jaxp.StaxConverter;
+import org.apache.camel.support.ExchangeHelper;
 import org.apache.camel.support.ExpressionAdapter;
 import org.apache.camel.support.LRUCacheFactory;
 import org.apache.camel.util.IOHelper;
@@ -122,12 +124,16 @@ public class StAXJAXBIteratorExpression<T> extends ExpressionAdapter {
             XMLEventReader reader = exchange.getContext().getTypeConverter().tryConvertTo(XMLEventReader.class, exchange,
                     exchange.getIn().getBody());
             if (reader == null) {
-                inputStream = exchange.getIn().getMandatoryBody(InputStream.class);
-                XMLInputFactory xmlInputFactory = XMLInputFactory.newInstance();
-                xmlInputFactory.setProperty(XMLInputFactory.IS_NAMESPACE_AWARE, isNamespaceAware);
-                xmlInputFactory.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
-                xmlInputFactory.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-                reader = xmlInputFactory.createXMLEventReader(inputStream);
+                // this factory does not load DTDs and external entities
+                XMLInputFactory xmlInputFactory = StaxConverter.createXMLInputFactory(isNamespaceAware);
+                if (exchange.getIn().getBody() instanceof String text) {
+                    // the text is decoded already, so the encoding in its XML declaration must not be used
+                    reader = xmlInputFactory.createXMLEventReader(new StringReader(text));
+                } else {
+                    inputStream = exchange.getIn().getMandatoryBody(InputStream.class);
+                    reader = xmlInputFactory.createXMLEventReader(inputStream,
+                            ExchangeHelper.getCharsetName(exchange, false));
+                }
             }
 
             Class<T> clazz = handled;
