@@ -1267,7 +1267,8 @@ public final class SimpleConstants {
               label = "string", javaType = "String", displayName = "Replace String Values",
               examples = {
                       "${replace('-','_','hello-world')} -> hello_world",
-                      "${replace(' ','_')} -> hello_world // when body is 'hello world'" },
+                      "${replace(' ','_')} -> hello_world // when body is 'hello world'",
+                      "${replace('.csv','',${header.CamelFileName})} -> orders // when the file name is orders.csv" },
               annotations = {
                       "param=from:String:required::The text to search for",
                       "param=to:String:required::The replacement text",

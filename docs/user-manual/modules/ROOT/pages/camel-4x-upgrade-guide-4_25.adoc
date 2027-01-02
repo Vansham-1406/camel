@@ -878,6 +878,19 @@ for any other calculation. A header, variable or exchange property whose name ha
 `x+1` or `x++`, is read with brackets: `${header[x + 1]}`. A name with a minus, slash or percent sign without spaces, such as `item-1`,
 is read as before.
 
+=== camel-core - simple language: `?` without the dot, and `replace` with the expression first, fail
+
+[.upgrade-impact-breaking]#Breaking#
+
+Two mistakes in a simple expression gave an empty or wrong value without an error. They now fail when the expression is
+created, with an error that says what to write:
+
+* `+${header.x?trim()}+` has no dot after the `?`, and read a header named `x?trim()`. Write `+${header.x?.trim()}+`. The
+same goes for variables and exchange properties, and after a method call, as in `+${body.trim()?length()}+`.
+`+${body?trim()}+` works as before. A header with such a name is read with quotes: `+${header['x?trim()']}+`.
+* `+${replace(header.x,'a','b')}+` has the expression first, and gave `b`. The expression is the last argument, and has
+braces: `+${replace('a','b',${header.x})}+`.
+
 === camel-core - simple language: method calls on message values use the value unchanged
 
 [.upgrade-impact-behavior]#Behavior change#

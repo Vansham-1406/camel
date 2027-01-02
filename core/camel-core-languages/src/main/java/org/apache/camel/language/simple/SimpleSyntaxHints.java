@@ -26,6 +26,8 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import org.apache.camel.util.StringHelper;
+
 /**
  * Hints that turn a Simple parser error into a message that says what to write (CAMEL-24703). Every consumer of the
  * parser (routes at startup, the catalog validator, camel validate, the TUI and the MCP tools) shows the message, so a
@@ -151,6 +153,17 @@ public final class SimpleSyntaxHints {
     /** A header, variable or exchange property read by its name, after a dot or a colon. */
     private static final Pattern NAMED_VALUE
             = Pattern.compile("(?:in\\.)?(headers?|variables?|exchangeProperty)[.:]([^\\[\\](){}?'\"]+)");
+
+    /** The null-safe operator written without its dot before a method call, as in header.x?trim(). */
+    private static final Pattern NULL_SAFE_WITHOUT_DOT = Pattern.compile("\\?(?=[A-Za-z_]\\w*\\()");
+
+    /** A value of the message with a name or a method after it, where a ? without the dot is not read as ?. */
+    private static final Pattern NULL_SAFE_VALUE = Pattern.compile(
+            "(?:in\\.)?(?:(?:headers?|variables?|exchangeProperty)[.:\\[]|body[.\\[]).+", Pattern.DOTALL);
+
+    /** A value of the message written as an argument without the braces of a function. */
+    private static final Pattern VALUE_ARGUMENT = Pattern.compile(
+            "(?:in\\.)?(?:(?:headers?|variables?|exchangeProperty)[.\\[].+|body(?:[.\\[].+)?)", Pattern.DOTALL);
 
     private SimpleSyntaxHints() {
     }
@@ -364,6 +377,80 @@ public final class SimpleSyntaxHints {
             }
         }
         return -1;
+    }
+
+    /**
+     * What to write for a function that gives an empty or wrong value without an error, as it is not read the way it
+     * looks: a method call with ? and no dot, and the arguments of replace in the wrong order; null when it is fine
+     * (CAMEL-29192).
+     */
+    public static String wrongValue(String function) {
+        String hint = nullSafeWithoutDot(function);
+        return hint != null ? hint : replaceArguments(function);
+    }
+
+    /**
+     * What to write for a method call with ? and no dot after a value of the message, as in ${header.x?trim()}, or null
+     * when there is none. Simple would read a header of that name, or leave out the method, and give an empty or wrong
+     * value without an error (CAMEL-29192). It is also null right after the body, as in ${body?trim()}, which is read
+     * as ${body?.trim()}, and for a name without a method call, as in ${header.x?y}, which can be the name of a header.
+     */
+    private static String nullSafeWithoutDot(String function) {
+        Matcher matcher = NULL_SAFE_WITHOUT_DOT.matcher(function);
+        boolean[] top = null;
+        StringBuilder written = new StringBuilder();
+        int from = 0;
+        while (matcher.find()) {
+            int at = matcher.start();
+            if (top == null) {
+                top = topLevel(function);
+            }
+            if (top[at] && !Character.isWhitespace(function.charAt(Math.max(0, at - 1)))
+                    && NULL_SAFE_VALUE.matcher(function.substring(0, at)).matches()) {
+                written.append(function, from, at).append("?.");
+                from = at + 1;
+            }
+        }
+        if (from == 0) {
+            return null;
+        }
+        return "the null-safe operator is ?. with a dot before the method: ${" + written + function.substring(from) + "}";
+    }
+
+    /**
+     * What to write for the three arguments of ${replace(from,to,exp)} when the expression is the first one, as in
+     * ${replace(${header.x},'a','b')}, or has no braces, as in ${replace('a','b',header.x)}, or null when they are
+     * fine. Simple would replace in the text of the last argument, and give that text back without an error
+     * (CAMEL-29192).
+     */
+    private static String replaceArguments(String function) {
+        if (!function.startsWith("replace(") || !function.endsWith(")")) {
+            return null;
+        }
+        boolean[] top = topLevel(function);
+        for (int i = "replace(".length(); i < top.length; i++) {
+            if (top[i]) {
+                // more than one call, such as two of them with an operator between
+                return null;
+            }
+        }
+        String[] arguments
+                = SimpleFunctionHelper.splitArgumentsKeepQuotes(function.substring("replace(".length(), function.length() - 1));
+        if (arguments.length != 3 || arguments[0] == null || arguments[2] == null || arguments[2].contains("${")) {
+            return null;
+        }
+        String to = arguments[1] == null ? "''" : arguments[1];
+        if (VALUE_ARGUMENT.matcher(arguments[2]).matches()) {
+            return "the expression of replace(from,to,expression) is written with braces: ${replace(" + arguments[0] + ","
+                   + to + ",${" + arguments[2] + "})}";
+        }
+        String first = StringHelper.removeLeadingAndEndingQuotes(arguments[0]);
+        boolean braces = first.startsWith("${") && first.endsWith("}");
+        if (!braces && !VALUE_ARGUMENT.matcher(arguments[0]).matches() || arguments[2].contains(first)) {
+            return null;
+        }
+        return "the expression is the last argument of replace(from,to,expression): ${replace(" + to + "," + arguments[2]
+               + "," + (braces ? first : "${" + first + "}") + ")}";
     }
 
     /** Which characters are outside quotes, brackets, parentheses and nested functions. */

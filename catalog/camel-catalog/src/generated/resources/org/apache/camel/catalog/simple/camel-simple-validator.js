@@ -404,6 +404,60 @@ function topLevel(text) {
   return answer;
 }
 
+// A method call with ? and no dot, as in ${header.x?trim()}, would read a header of that name, so Camel refuses it
+// (CAMEL-29192). The message, or null.
+function nullSafeHint(content) {
+  const top = topLevel(content);
+  const written = content.replace(/\?(?=[A-Za-z_]\w*\()/g, (mark, at) =>
+    top[at] && !/\s/.test(content[Math.max(0, at - 1)])
+      && /^(?:in\.)?(?:(?:headers?|variables?|exchangeProperty)[.:[]|body[.[])[\s\S]+$/.test(content.substring(0, at))
+      ? '?.' : mark);
+  return written === content ? null : `the null-safe operator is ?. with a dot before the method: \${${written}}`;
+}
+
+// The arguments of a function as written, split at the commas outside quotes and nested functions
+function splitArguments(text) {
+  const answer = [];
+  let quote = null;
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if ((ch === "'" || ch === '"') && (quote === null || quote === ch)) {
+      quote = quote === null ? ch : null;
+    } else if (quote === null && ch === '$' && text[i + 1] === '{') {
+      depth++;
+    } else if (quote === null && ch === '}' && depth > 0) {
+      depth--;
+    } else if (quote === null && depth === 0 && ch === ',') {
+      answer.push(text.substring(from, i).trim());
+      from = i + 1;
+    }
+  }
+  answer.push(text.substring(from).trim());
+  return answer;
+}
+
+// The expression of ${replace(from,to,exp)} is the last argument, and has braces: with another order, or without the
+// braces, the text of the last argument is the result, so Camel refuses it (CAMEL-29192). The message, or null.
+function replaceHint(content) {
+  const call = /^replace\(([\s\S]*)\)$/.exec(content);
+  // more than one call, such as two of them with an operator between, has characters outside the parentheses
+  const args = call && !topLevel(content).slice('replace('.length).includes(true) ? splitArguments(call[1]) : [];
+  if (args.length !== 3 || !args[0] || !args[2] || args[2].includes('${')) return null;
+  const value = /^(?:in\.)?(?:(?:headers?|variables?|exchangeProperty)[.[][\s\S]+|body(?:[.[][\s\S]+)?)$/;
+  const to = args[1] || "''";
+  if (value.test(args[2])) {
+    return 'the expression of replace(from,to,expression) is written with braces: '
+      + `\${replace(${args[0]},${to},\${${args[2]}})}`;
+  }
+  const first = args[0].replace(/^(['"])([\s\S]*)\1$/, '$2');
+  const braces = first.startsWith('${') && first.endsWith('}');
+  if ((!braces && !value.test(args[0])) || args[2].includes(first)) return null;
+  return 'the expression is the last argument of replace(from,to,expression): '
+    + `\${replace(${to},${args[2]},${braces ? first : '${' + first + '}'})}`;
+}
+
 const NUMBER = '(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[eE]\\d+)?[LlDdFf]?';
 const SPACED_ARITHMETIC = new RegExp('\\s+(?:\\*\\*|[-+*/%]=?)\\s*(?:[-+]?' + NUMBER
   + '(?=[+*\\s]|$)|\\$\\{|[(\'"]|body(?=\\s|$)|(\\w+)[.(\\[])', 'y');
@@ -691,6 +745,11 @@ function validateFunction(content, blockStart, blockEnd, diagnostics) {
   const arithmetic = findArithmetic(content.trim());
   if (arithmetic) {
     diagnostics.push({ severity: 'error', message: arithmetic, start: blockStart, end: blockEnd });
+  }
+
+  const written = nullSafeHint(content.trim()) || replaceHint(content.trim());
+  if (written) {
+    diagnostics.push({ severity: 'error', message: written, start: blockStart, end: blockEnd });
   }
 
   // Skip validation for contents that start with ${ (nested function as argument)
@@ -1356,6 +1415,10 @@ if (typeof require !== 'undefined' && require.main === module) {
   test('extra closing brace', 'body}', 'expression', true, "Unexpected '}'");
   test('arithmetic in a function', '${header.total + 1}', 'expression', false, "${sum(${header.total},1)} adds");
   test('arithmetic after a function', '${sum(1,2)-1}', 'expression', false, "simple has no arithmetic operators");
+  test('null-safe without the dot', '${header.x?trim()}', 'expression', false, '${header.x?.trim()}');
+  test('null-safe after the body', '${body?trim()}', 'expression', true);
+  test('replace with the expression first', "${replace(header.x,'a','b')}", 'expression', false, "${replace('a','b',${header.x})}");
+  test('replace with the expression last', "${replace('a','b',${header.x})}", 'expression', true);
   test('a minus in a name', '${header.item-1}', 'expression', true);
   test('a name in brackets', '${header[x + 1]}', 'expression', true);
   test('unknown function', '${boddy}', 'expression', false, "Unknown function 'boddy'");

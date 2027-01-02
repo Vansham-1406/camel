@@ -28,6 +28,7 @@ import org.apache.camel.Expression;
 import org.apache.camel.component.file.GenericFile;
 import org.apache.camel.converter.stream.ByteArrayInputStreamCache;
 import org.apache.camel.language.simple.types.SimpleIllegalSyntaxException;
+import org.apache.camel.support.DefaultExchange;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -775,5 +776,71 @@ public class SimpleSyntaxHintsTest extends ExchangeTestSupport {
         assertThat(predicateError("${header.c} is not null")).contains("write !is null");
         assertThat(predicateError("${header.c} =~ /DK|SE/")).contains("a regular expression is quoted: write 'DK|SE'");
         assertThat(predicateError("${header.c} in {'DK', 'SE'}")).contains("write ('DK', 'SE') or ['DK', 'SE']");
+    }
+
+    /** CAMEL-29192: these read a header of that name, or left out the method, and gave an empty or wrong value. */
+    @Test
+    public void testNullSafeWithoutTheDotFails() {
+        assertThat(expressionError("${header.f?replace('.csv','')}")).contains("the null-safe operator is ?. with a dot")
+                .contains("${header.f?.replace('.csv','')}");
+        assertThat(expressionError("${variable.v?trim()}")).contains("${variable.v?.trim()}");
+        assertThat(expressionError("${exchangeProperty.p?trim()}")).contains("${exchangeProperty.p?.trim()}");
+        assertThat(expressionError("${header[f]?trim()}")).contains("${header[f]?.trim()}");
+        assertThat(expressionError("${header.f.trim()?length()}")).contains("${header.f.trim()?.length()}");
+        assertThat(expressionError("${body.trim()?length()}")).contains("${body.trim()?.length()}");
+        assertThat(expressionError("${header.f?trim()?length()}")).contains("${header.f?.trim()?.length()}");
+        assertThat(predicateError("${header.f?length()} > 3")).contains("${header.f?.length()}");
+        // inside another function, which is created when the message arrives
+        assertThat(expressionError("${uppercase(${header.f?trim()})}")).contains("${header.f?.trim()}");
+        assertThat(expressionError("${uppercase('${header.f?trim()}')}")).contains("${header.f?.trim()}");
+    }
+
+    @Test
+    public void testNullSafeThatIsFine() {
+        Exchange exchange = new DefaultExchange(context);
+        exchange.getIn().setHeader("f", "employees.csv");
+        exchange.getIn().setHeader("q?x", "named");
+        exchange.getIn().setHeader("q?x()", "quoted");
+        exchange.getIn().setBody("employees.csv");
+        assertExpression(exchange, "simple", "${header.f?.replace('.csv','')}", "employees");
+        assertExpression(exchange, "simple", "${header.nope?.replace('.csv','')}", null);
+        // right after the body it is read as ?.
+        assertExpression(exchange, "simple", "${body?replace('.csv','')}", "employees");
+        // a name with a question mark, and text in quotes
+        assertExpression(exchange, "simple", "${header.q?x}", "named");
+        assertExpression(exchange, "simple", "${header['q?x()']}", "quoted");
+        assertExpression(exchange, "simple", "${header.f.replace('.csv','?trim()')}", "employees?trim()");
+        assertExpression(exchange, "simple", "${header.f == 'employees.csv' ? 'yes' : 'no'}", "yes");
+    }
+
+    /** CAMEL-29192: these replaced in the text of the last argument, and gave that text. */
+    @Test
+    public void testReplaceWithTheArgumentsInTheWrongOrderFails() {
+        String right = "${replace('.csv','',${header.f})}";
+        assertThat(expressionError("${replace(header.f,'.csv','')}"))
+                .contains("the expression is the last argument of replace(from,to,expression)").contains(right);
+        assertThat(expressionError("${replace(${header.f}, '.csv', '')}")).contains(right);
+        assertThat(expressionError("${replace('${header.f}','.csv','')}")).contains(right);
+        assertThat(expressionError("${replace(body,'a','b')}")).contains("${replace('a','b',${body})}");
+        assertThat(expressionError("${replace('.csv','',header.f)}")).contains("is written with braces").contains(right);
+        assertThat(expressionError("${uppercase(${replace(header.f,'.csv','')})}")).contains(right);
+        assertThat(predicateError("${replace(header.f,'.csv','')} == 'employees'")).contains(right);
+        assertThat(expressionError("${replace('.csv','',body)}")).contains("${replace('.csv','',${body})}");
+    }
+
+    @Test
+    public void testReplaceThatIsFine() {
+        Exchange exchange = new DefaultExchange(context);
+        exchange.getIn().setHeader("f", "employees.csv");
+        exchange.getIn().setBody("the body of employees.csv");
+        assertExpression(exchange, "simple", "${replace('.csv','',${header.f})}", "employees");
+        assertExpression(exchange, "simple", "${replace('.csv','','${header.f}')}", "employees");
+        assertExpression(exchange, "simple", "${replace('.csv','')}", "the body of employees");
+        assertExpression(exchange, "simple", "${replace('-','_','hello-world')}", "hello_world");
+        assertExpression(exchange, "simple", "${replace('.csv','',${header.f}) == ${replace('x','y','employees')}}", true);
+        // the word body is a text to search for
+        assertExpression(exchange, "simple", "${replace(body,text)}", "the text of employees.csv");
+        assertExpression(exchange, "simple", "${replace(body,text,'a body')}", "a text");
+        assertExpression(exchange, "simple", "${replace(body,text,${body})}", "the text of employees.csv");
     }
 }

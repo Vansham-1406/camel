@@ -208,6 +208,11 @@ public class SimpleFunctionExpression extends LiteralExpression {
         if (arithmetic != null) {
             throw new SimpleParserException("${" + function + "}: " + arithmetic, token.getIndex());
         }
+        // ${header.x?trim()} and ${replace(header.x,'a','b')}: fail instead of giving an empty value (CAMEL-29192)
+        String wrong = SimpleSyntaxHints.wrongValue(function);
+        if (wrong != null) {
+            throw new SimpleParserException("${" + function + "}: " + wrong, token.getIndex());
+        }
         // return the function directly if we can create function without analyzing the prefix
         Expression answer = DIRECT_FACTORY.createFunction(camelContext, function, token.getIndex());
         if (answer != null) {

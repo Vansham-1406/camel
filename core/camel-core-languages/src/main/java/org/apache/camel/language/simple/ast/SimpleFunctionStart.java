@@ -78,7 +78,7 @@ public class SimpleFunctionStart extends BaseSimpleNode implements BlockStart {
             if (block.getChildren().size() == 1 && block.getChildren().get(0) instanceof LiteralNode) {
                 return doCreateLiteralExpression(camelContext, expression);
             } else {
-                checkArithmetic();
+                checkWritten();
                 return doCreateCompositeExpression(camelContext, expression);
             }
         } catch (SimpleIllegalSyntaxException e) {
@@ -89,18 +89,22 @@ public class SimpleFunctionStart extends BaseSimpleNode implements BlockStart {
     }
 
     /**
-     * Fails on arithmetic in this function and the functions nested in it (CAMEL-28680). The nested functions are
-     * created when they are evaluated, so their text is checked here, as it is written, to fail before that.
+     * Fails on arithmetic in this function and the functions nested in it (CAMEL-28680), and on a function that gives
+     * an empty value without an error (CAMEL-29192). The nested functions are created when they are evaluated, so their
+     * text is checked here, as it is written, to fail before that.
      */
-    private void checkArithmetic() {
+    private void checkWritten() {
         String written = buildTextFromNodes(block.getChildren(), null);
-        String arithmetic = SimpleSyntaxHints.arithmeticWritten(written);
-        if (arithmetic != null) {
-            throw new SimpleParserException("${" + written + "}: " + arithmetic, getToken().getIndex());
+        String wrong = SimpleSyntaxHints.arithmeticWritten(written);
+        if (wrong == null) {
+            wrong = SimpleSyntaxHints.wrongValue(written);
+        }
+        if (wrong != null) {
+            throw new SimpleParserException("${" + written + "}: " + wrong, getToken().getIndex());
         }
         for (SimpleNode child : block.getChildren()) {
             if (child instanceof SimpleFunctionStart function) {
-                function.checkArithmetic();
+                function.checkWritten();
             }
         }
     }
