@@ -4063,4 +4063,114 @@ public class TextBodyFlowTest {
         // without the customer files: the fields of the order
         assertThat(lines(yaml, ORDER_FILES)).singleElement().asString().contains("read one of those");
     }
+
+    /**
+     * The rows of a CSV file, split, with the steps written after the split and not in it: flow mode of the YAML DSL.
+     */
+    private static final String SPLIT_WITHOUT_STEPS = """
+            - route:
+                id: csv
+                from:
+                  uri: file:inbox
+                  steps:
+                    - unmarshal:
+                        csv:
+                          useMaps: true
+                    - split:
+                        expression:
+                          simple:
+                            expression: "${body}"
+                    - setVariable:
+                        name: rowId
+                        expression:
+                          simple:
+                            expression: "${body[id]}"
+                    - marshal:
+                        json: {}
+                    - log:
+                        message: "${variable.rowId} is row ${exchangeProperty.CamelSplitIndex}"
+                    - to:
+                        uri: file:outbox
+            """;
+
+    @Test
+    public void testTheStepsAfterASplitWithoutStepsAreInTheSplit() {
+        // the routes qwen4 wrote for the CSV card of the website (Jan 2027): they work, as the YAML DSL makes the steps
+        // after a split with no steps of its own the steps of the split
+        assertThat(lines(SPLIT_WITHOUT_STEPS)).isEmpty();
+        assertThat(lines(SPLIT_WITHOUT_STEPS.replace("expression: \"${body}\"\n",
+                "expression: \"${body}\"\n            steps: []\n"))).isEmpty();
+        // with steps of its own, the steps after it are after the split
+        assertThat(lines(SPLIT_WITHOUT_STEPS.replace("expression: \"${body}\"\n",
+                "expression: \"${body}\"\n            steps:\n              - log:\n                  message: row\n")))
+                .hasSize(2).anySatisfy(m -> assertThat(m).contains("the body here is a List of rows"))
+                .anySatisfy(m -> assertThat(m).contains("CamelSplitIndex is read after the split"));
+    }
+
+    @Test
+    public void testAReportInASplitWithoutStepsHasTheLineOfTheStep() {
+        // the body is text after the marshal, also in the split: the location is the one in the file
+        String yaml = SPLIT_WITHOUT_STEPS.replace("message: \"${variable.rowId} is", "message: \"${body[name]} is");
+        int line = yaml.substring(0, yaml.indexOf("message:")).split("\n", -1).length;
+        assertThat(lines(yaml)).singleElement().asString().startsWith("Line " + line + ": ").contains("${body[name]}");
+        // a counter does not count there either
+        String counter = """
+                - from:
+                    uri: direct:start
+                    steps:
+                      - split:
+                          tokenize:
+                            token: ","
+                      - setVariable:
+                          name: total
+                          simple: "${variable.total}++"
+                """;
+        assertThat(lines(counter)).singleElement().asString().startsWith("Line 8: ").contains("the count does not add up");
+    }
+
+    @Test
+    public void testTwoSplitsWithoutSteps() {
+        // the steps after the second split are in the second one, which is in the first
+        String yaml = """
+                - from:
+                    uri: direct:start
+                    steps:
+                      - split:
+                          simple: "${body}"
+                      - log: "order ${exchangeProperty.CamelSplitIndex}"
+                      - split:
+                          simple: "${body[lines]}"
+                      - log: "line ${exchangeProperty.CamelSplitIndex}"
+                      - marshal:
+                          json: {}
+                      - log: "${body[sku]}"
+                """;
+        assertThat(lines(yaml)).singleElement().asString().startsWith("Line 12: ").contains("${body[sku]}");
+    }
+
+    @Test
+    public void testTheStepsAfterAnAggregateWithoutStepsGetTheAggregatedMessage() {
+        // not the data that was sent to the aggregate: the strategy makes the body, here a text
+        String yaml = """
+                - from:
+                    uri: file:inbox
+                    steps:
+                      - unmarshal:
+                          json: {}
+                      - aggregate:
+                          correlationExpression:
+                            constant: "all"
+                          aggregationStrategy: "#joinNames"
+                          completionSize: 3
+                      - to:
+                          uri: file:outbox
+                """;
+        assertThat(lines(yaml)).isEmpty();
+        // what the steps of the aggregate do with the body themselves is still looked at
+        assertThat(lines(yaml + """
+                      - marshal:
+                          json: {}
+                      - log: "${body[sku]}"
+                """)).singleElement().asString().startsWith("Line 15: ").contains("${body[sku]}");
+    }
 }

@@ -340,6 +340,18 @@ final class TextBodyFlow {
         if (target == null || !target.isArray()) {
             return;
         }
+        // the steps after a split with no steps of its own run in the split; a report has the location in the file
+        FlowSteps flow = new FlowSteps(target, path);
+        List<Error> found = new ArrayList<>();
+        checkRoutes(flow.tree(), path, found, facts, bodyTypes);
+        for (Error e : found) {
+            NodePath at = flow.inFile(e.getInstanceLocation());
+            errors.add(at.equals(e.getInstanceLocation()) ? e : error(at, e.getMessage()));
+        }
+    }
+
+    private static void checkRoutes(
+            JsonNode target, NodePath path, List<Error> errors, ProjectFacts facts, CatalogBodyTypes bodyTypes) {
         // a rest-openapi call and a REST route can only be judged when no REST binding can write the data
         boolean unbound = restUnbound(target, facts);
         Map<String, Map<String, String>> operations = unbound ? facts.operations() : Map.of();
@@ -1043,9 +1055,10 @@ final class TextBodyFlow {
                     }
                 }
             }
-            if ("split".equals(name) && !splitWalked && w.errors() != null && value != null && value.isObject()) {
-                // an element that is not known: what the steps of the split set themselves still is, such as the
-                // empty text a GET is then sent with (r24 connect-http-client)
+            if (("split".equals(name) && !splitWalked || "aggregate".equals(name)) && w.errors() != null && value != null
+                    && value.isObject()) {
+                // an element that is not known, or what an aggregationStrategy makes: what the steps of the split set
+                // themselves still is, such as the empty text a GET is then sent with (r24 connect-http-client)
                 walk(value.get("steps"), null, here.append("steps"), w.branch());
             }
             if (w.errors() != null) {
