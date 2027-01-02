@@ -426,7 +426,7 @@ YAML::
 
 When a value is missing, the message fails and names it. For a short text, <<_usage,Simple in the body>> is enough.
 
-[summary="outputFormat MAP, LIST or BEAN with outputClass; the body is a Map, List or Java object; structuredOutputValidation asks again; entityClass",summary-hash=8a26a8e6]
+[summary="outputFormat MAP, LIST or BEAN with outputClass; the body is a Map, List or Java object; structuredOutputValidation asks again; entityClass",summary-hash=6cfcfffe]
 == [[_structured_output_conversion]][[_structured_output_validation]]Get Data, Not Text
 
 With `outputFormat`, the model answers with data, and the body is a Java `Map`, a `List` or an object of your own. This route reads an order from a mail:
@@ -499,7 +499,7 @@ For the mail `I am Anna Berg, and I want to buy a lamp for 79 euro`, the log sho
 * When the answer is not valid, the message fails. Small models do this more often: `qwen3:0.6b` gave a wrong form for `BEAN` in 1 of 4 tries
 * With `structuredOutputValidation=true`, Camel asks the model again when the answer does not fit to `outputClass`, up to 3 times. Each try costs tokens
 * The model can also give wrong values in the right form. Check what matters, such as a price
-* With `outputFormat`, the headers with the finish reason are missing in this version, so you do not see that a list was cut
+* When the answer was cut, the header `CamelSpringAiChatFinishReasonCategory` is `TRUNCATED`. It is also there when the message fails
 
 You can also set `CamelSpringAiChatOutputFormat` and `CamelSpringAiChatOutputClass` as headers, or give your own `StructuredOutputConverter` bean with `structuredOutputConverter`.
 
@@ -578,7 +578,7 @@ YAML::
 * When there is one `VectorStore` bean, all endpoints of this component use it, also without the option. To turn this off, set `autowiredEnabled=false` on the component
 * When the search finds nothing, the model still gets the instruction to only use the texts it was given. So it says that it cannot answer. For a chat about everything, use another endpoint without the store
 
-[summary="enrich a route that gives a List of texts with SpringAiRagAggregatorStrategy; header CamelSpringAiChatAugmentedData; ragTemplate",summary-hash=a1e1f8a4]
+[summary="enrich a route that gives a List of texts with SpringAiRagAggregatorStrategy; header CamelSpringAiChatAugmentedData; ragTemplate",summary-hash=4c810c47]
 === [[_rag_with_content_enricher_pattern]][[_rag_with_headers]]Texts from Anywhere
 
 The texts can also come from another route, for example from a database. `enrich` calls it, and adds its result to the question:
@@ -645,7 +645,7 @@ YAML::
 ----
 ====
 
-* *The second route must return a `List`.* A single text is ignored without a warning in this version, so make a list of it: `+${list(${body})}+`
+* The second route can return one text or a `List` of them. Camel makes a text of other objects, such as a file
 * The texts are in the header `CamelSpringAiChatAugmentedData`, as a `List` of `Document`. It stays after the call. Remove it before you ask something else in the same route
 * `ragTemplate` changes how texts and question are put together. By default, it is `+Context: {context} Question: {question}+`
 * Texts that others can write may have instructions for the model. Do not give tools that change something to a model that reads them

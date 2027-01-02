@@ -58,9 +58,8 @@ This is called _bean binding_. It works in the same way for the xref:components:
 (`.bean(OrderService.class, "confirm")`), the xref:components:languages:bean-language.adoc[Bean Method] language, and methods with xref:pojo-consuming.adoc[`@Consume`]. The
 artifact is `camel-bean`.
 
-[[_calling_bean_from_camel_routes]]
-[summary="Body to the first parameter, types such as Exchange and CamelContext, annotations such as @Header, else null",summary-hash=83440abb]
-== [[_parameter_binding]][[_binding_annotations]][[_using_bean_parameter_binding_annotations]]What each parameter gets
+[summary="Body to the first parameter, types such as Exchange and CamelContext, annotations such as @Header, else null",summary-hash=1b118558]
+== [[_calling_bean_from_camel_routes]][[_parameter_binding]][[_binding_annotations]][[_using_bean_parameter_binding_annotations]]What each parameter gets
 
 [cols="2,3",options="header"]
 |===
@@ -81,8 +80,8 @@ artifact is `camel-bean`.
 | `@ExchangeProperty("batch")`
 | The exchange property. `@ExchangeProperties Map<String, Object>` is for all of them.
 
-| `@ExchangeException OrderException`
-| The exception that `onException` or `doCatch` handles, when it is of this type or has a cause of this type. For any exception, `Exception` without the annotation is enough.
+| `Exception`, or a subclass such as `OrderException`
+| The exception that `onException` or `doCatch` handles, when it is of this type or has a cause of this type. You can also write `@ExchangeException` before it.
 
 | `Exchange`, `Message`, `CamelContext`, `TypeConverter`, `Registry`
 | This object
@@ -100,9 +99,8 @@ route as <<_say_the_parameters_in_the_route,below>>.
 Camel converts each value to the type of the parameter with the xref:type-converter.adoc[type converters]. When it cannot, the call fails. A header that is not there is `null`. For
 a parameter such as `int`, which cannot be `null`, this fails too. Use `Integer`.
 
-[[_asynchronous_processing]]
 [summary="The return value is the new body; void and CompletableFuture of Void leave the message; null makes the body null; exceptions go to the error handler; a boolean method as a predicate",summary-hash=de938522]
-== What happens with the result
+== [[_asynchronous_processing]]What happens with the result
 
 [cols="2,3",options="header"]
 |===
@@ -132,9 +130,8 @@ that wait.
 
 A method that returns a `boolean` can be a condition too, such as in a xref:components:eips:filter-eip.adoc[Filter]: `.filter(method(OrderService.class, "isBig"))`.
 
-[[_examples]]
 [summary="Give the method name; else @Handler, a Processor, the only method, one with Camel annotations, then by the type of the body; AmbiguousMethodCallException",summary-hash=17e1b887]
-== [[_choosing_the_method_to_invoke]][[_using_handler]]Which method Camel calls
+== [[_examples]][[_choosing_the_method_to_invoke]][[_using_handler]]Which method Camel calls
 
 Best give the name of the method in the route. When someone adds a method to the class later, the route still calls the right one.
 
@@ -232,9 +229,8 @@ NOTE: Do not put quotes around an expression. `+'${body}'+` turns the body into 
 
 Java variables do not work here, as this is only text: `"confirm(body)"` passes the word `body`.
 
-[[_declaring_parameter_type_and_value]]
 [summary="Select an overloaded method with types such as hello(String.class, int.class), refresh() for the one without parameters, and type plus value",summary-hash=f1356e63]
-== [[_using_type_qualifiers_to_select_among_overloaded_methods]]Several methods with the same name
+== [[_declaring_parameter_type_and_value]][[_using_type_qualifiers_to_select_among_overloaded_methods]]Several methods with the same name
 
 Say the types of the parameters, each with `.class` at the end:
 

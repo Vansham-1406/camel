@@ -19,7 +19,7 @@ include::partial$component-options-links.adoc[]
 
 TIP: The page xref:ROOT:debezium-summary.adoc[Debezium] is the same for all databases: what is in the message, how to get JSON, where the position is saved, and what happens when something goes wrong. Read it first.
 
-[summary="debezium-mongodb route with collectionIncludeList and offsetStorageFileName; mongodbConnectionString, user and password in application.properties; Java, XML, YAML",summary-hash=b092f45e]
+[summary="debezium-mongodb route with collectionIncludeList and offsetStorageFileName; mongodbConnectionString, user and password in application.properties; Java, XML, YAML",summary-hash=72107fee]
 == [[_uri_format]][[_usage]][[_examples]][[_consuming_events]]Example
 
 This route writes each change of the collection `orders` in the database `shop` into the log:
@@ -72,7 +72,7 @@ camel.component.debezium-mongodb.mongodb-password = {{env:DB_PASSWORD}}
 camel.component.debezium-mongodb.topic-prefix = shop
 ----
 
-NOTE: You always need a user and a password, also when your MongoDB works without them.
+When your MongoDB works without a login, leave out the user and the password.
 
 [summary="Body is JSON text; empty for a delete, so unmarshal only when there is a body; the key as Extended JSON; CamelDebeziumUpdateDescription with updatedFields and removedFields",summary-hash=33869da2]
 == Read the Document

@@ -246,7 +246,7 @@ YAML::
 
 The header `CamelHiveMQRetained` does the same for one message. A retained message without a body removes the old one.
 
-[summary="QoS 0, 1, 2; kept session with clientId and cleanStart=false and sessionExpiryInterval; messages are acknowledged on arrival",summary-hash=2fdd0272]
+[summary="QoS 0, 1, 2; kept session with clientId and cleanStart=false and sessionExpiryInterval; messages are acknowledged on arrival",summary-hash=ee261341]
 == Lose No Message
 
 Two things decide whether a message can get lost: the quality of service (`qos`), and whether the broker remembers your application while it is not connected.
@@ -312,8 +312,6 @@ YAML::
 * `cleanStart=false` and `sessionExpiryInterval` say that the broker keeps the messages for one day (86,400 seconds). Without `sessionExpiryInterval`, it keeps nothing
 * The broker starts to remember the application when it connects for the first time. Messages with `qos` 0 are not kept
 * When the route fails, the message does *not* come again, because the client has already told the broker that it arrived. Use an xref:manual::error-handler.adoc[error handler] for this, or xref:paho-mqtt5-component.adoc[Paho MQTT 5] with `manualAcksEnabled`
-
-NOTE: At the moment, the consumer does not get the messages that came while it was stopped. This is a bug, see https://issues.apache.org/jira/browse/CAMEL-29173[CAMEL-29173].
 
 To make the broker forget the application, connect once with the same `clientId` and without `cleanStart=false`.
 

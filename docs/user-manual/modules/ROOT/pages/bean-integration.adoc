@@ -46,7 +46,7 @@ Camel sets the fields before it calls `configure()`.
 | `@DynamicRouter`, `@RecipientList`, `@RoutingSlip` | The method says where the message goes. See the xref:components:eips:dynamicRouter-eip.adoc[Dynamic Router], xref:components:eips:recipientList-eip.adoc[Recipient List] and xref:components:eips:routingSlip-eip.adoc[Routing Slip].
 |===
 
-[summary="Beans with @BindToRegistry, route classes that Camel finds, Spring beans; not a RouteBuilder that you create with new; no constructor injection",summary-hash=ff6f3f05]
+[summary="Beans with @BindToRegistry, route classes that Camel finds, Spring beans; not a RouteBuilder that you create with new; no constructor injection",summary-hash=beec51fb]
 == Where They Work
 
 They work in the classes that Camel, or Spring Boot, creates for you:
@@ -69,7 +69,7 @@ public OrderService orderService(
 }
 ----
 
-WARNING: They do not work on the parameters of a constructor. A class with `@BindToRegistry` needs a public constructor without parameters. Without it, the bean is not created, and there is no message about this (CAMEL-29089).
+WARNING: They do not work on the parameters of a constructor. A class with `@BindToRegistry` needs a public constructor without parameters. Without it, the bean is not created, and the log has a `WARN` with the name of the class.
 
 With Spring Boot you can also use `@Autowired`, and with Quarkus `@Inject`, to get the beans and the objects of Camel, such as a `ProducerTemplate`.
 

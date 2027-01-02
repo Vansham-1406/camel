@@ -15,7 +15,7 @@ Send messages to all copies of your application, and receive them, with a topic 
 
 include::partial$component-facts.adoc[]
 
-[summary="ignite-messaging:orders as producer and consumer of a topic",summary-hash=9d29bf49]
+[summary="ignite-messaging:orders as producer and consumer of a topic",summary-hash=2cda6f12]
 == [[_usage]]Example
 
 When a price changes, each copy of the application removes its old prices:
@@ -75,7 +75,14 @@ YAML::
 ----
 ====
 
-The route needs an Ignite node that you start yourself. See xref:ignite-summary.adoc#_one_node_for_several_components[One Node for Several Components] for the code.
+One line in `application.properties` starts the Ignite node:
+
+[source,properties]
+----
+camel.component.ignite-messaging.ignite-configuration = #class:org.apache.ignite.configuration.IgniteConfiguration
+----
+
+Java needs some `--add-opens` options for it, see xref:ignite-summary.adoc#_start_ignite[Start Ignite]. When you use more than one Ignite component, see xref:ignite-summary.adoc#_one_node_for_several_components[One Node for Several Components].
 
 * Each node that listens gets each message, also the one that has sent it
 * A node that is not running does not get the message later. When no message may be lost, use a xref:manual::choosing.adoc[message broker]

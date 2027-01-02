@@ -553,7 +553,7 @@ public ResponseFormat orderFormat() {
 }
 ----
 
-[summary="enrich with LangChain4jRagAggregatorStrategy from a route that searches an embedding store with returnTextContent; the List of texts; CamelLangChain4jChatAugmentedData",summary-hash=5abfc0be]
+[summary="enrich with LangChain4jRagAggregatorStrategy from a route that searches an embedding store with returnTextContent; the List of texts; CamelLangChain4jChatAugmentedData",summary-hash=19cd5301]
 == [[_retrieval_augmented_generation_rag]][[_using_rag_with_content_enricher_and_langchain4jragaggregatorstrategy]][[_using_rag_with_headers]]Answer from Your Documents (RAG)
 
 The model does not know your documents. With _retrieval-augmented generation_ (RAG), the route first searches for texts that fit the question, and sends them along with it:
@@ -632,7 +632,7 @@ YAML::
 The model gets the question, and then the texts after the line `Answer using the following information:`.
 
 * The second route can find the texts in any way, such as with a database or a web service. xref:langchain4j-embeddingstore-component.adoc[LangChain4j Embedding Store] shows how to store and search texts by their meaning
-* *The second route must return a `List` of texts.* A single text is ignored without a warning, so make a list of it: `+${list(${body})}+`. A list of rows from a database fails. Take the text out of each row first
+* The second route can return one text, a `List` of texts, or other objects, such as the rows of a database. Camel makes a text of each one
 * Use `enrich` more than once to search in more than one place
 * The texts stay in the header `CamelLangChain4jChatAugmentedData`, and go along with the next question too. Use `removeHeader` when the route asks the model again
 * When nothing is found, the model gets only the question, and can make up an answer. Add to your question: `Say that you do not know it when you have no information.`

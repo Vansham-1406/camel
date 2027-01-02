@@ -22,7 +22,7 @@ include::partial$component-options-links.adoc[]
 This component is in Preview. Options, classes and the store for tasks can still change. It speaks version 1.0 of the protocol, without `GetExtendedAgentCard`.
 ====
 
-[summary="from a2a:weather with name, description and validateAuth=false is an agent; to a2a:http://localhost:8080 calls it; the agent card at /.well-known/agent-card.json",summary-hash=309cdbdb]
+[summary="from a2a:weather with name, description and validateAuth=false is an agent; to a2a:http://localhost:8080 calls it; the agent card at /.well-known/agent-card.json",summary-hash=005e400e]
 == Example
 
 This route is an agent. The body is the question, and the body at the end is the answer:
@@ -113,7 +113,7 @@ YAML::
 Send `Rome` to the second route, and the log shows `Sunny in Rome, 24 degrees`.
 
 * The card of the agent is at `+http://localhost:8080/.well-known/agent-card.json+`. The caller reads it first, to learn how to talk to the agent
-* *The agent must be up when the caller starts*, as the caller reads the card at the start. To start without it, use `toD` instead of `to`. It reads the card with the first message
+* *The agent must be up when the caller starts*, as the caller reads the card at the start. To start without it, set `lazyStartProducer=true`. Camel then reads the card with the first message
 * `validateAuth=false` is for your own machine only. By default, an agent wants a xref:others:a2a-consumer.adoc#_authentication[login]
 
 [[_supported_operations]][[_model_classes]][[_pluggable_authentication]][[_security_scheme_priority]][[_preview_api_and_spi_boundaries]][[_preview_limitations]][[_task_store]][[_sub_pages]][[_see_also]]Read on, depending on what you do:

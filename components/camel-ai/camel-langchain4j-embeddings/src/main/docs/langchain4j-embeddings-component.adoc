@@ -177,7 +177,7 @@ Each model has its own size of the vectors, and the collection or table in the d
 | 3,072
 |===
 
-[summary="EmbeddingModel bean: LangChain4j Spring Boot starter properties, or a bean with a builder; embeddingModel=#name",summary-hash=9ed29150]
+[summary="EmbeddingModel bean: LangChain4j Spring Boot starter properties, or a bean with a builder; embeddingModel=#name",summary-hash=e508d6d7]
 === [[_integrating_with_specific_embedding_model]][[_using_langchain4j_spring_boot_starters_recommended_for_spring_boot]][[_manual_configuration_alternative]]Use a Bean
 
 When your application already has a bean of the type `EmbeddingModel`, Camel finds it by itself, and ignores the options for the provider. This is so with the https://docs.langchain4j.dev/tutorials/spring-boot-integration[Spring Boot starters] of LangChain4j:
@@ -210,8 +210,6 @@ LangChain4j also has https://docs.langchain4j.dev/integrations/embedding-models/
 ----
 camel.beans.miniLm = #class:dev.langchain4j.model.embedding.onnx.allminilml6v2.AllMiniLmL6V2EmbeddingModel
 ----
-
-This does not work with `camel run` yet, see https://issues.apache.org/jira/browse/CAMEL-29155[CAMEL-29155].
 
 [summary="String, TextSegment, bytes, files, and a List in one call; a Map or an object of your own fails with InvalidPayloadException; result headers",summary-hash=1cc59d68]
 == [[_the_text_to_embed]]What You Can Send, and What You Get

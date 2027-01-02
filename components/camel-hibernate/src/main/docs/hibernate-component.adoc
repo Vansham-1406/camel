@@ -129,38 +129,15 @@ It writes `Order 1 of anna`.
 
 CAUTION: The consumer deletes each row after the route. To keep them, see <<_poll_and_keep_the_rows>>.
 
-[summary="A @Configuration class binds HibernateComponent with dataSource, entityClasses and schemaAction; or an existing SessionFactory in the registry",summary-hash=1ed970fa]
+[summary="camel.component.hibernate entity-classes and schema-action, and a DataSource, in application.properties; or an existing SessionFactory in the registry",summary-hash=27c2bb2c]
 == [[_sessionfactory_configuration]][[_bootstrapping_a_sessionfactory]][[_bootstrapping_a_sessionfactory_2]]Set It Up
 
-Hibernate must know your classes. This works for routes in Java, XML and YAML:
-
-._Java-only: the component with its classes_
-[source,java]
-----
-package com.shop;
-
-import org.apache.camel.BindToRegistry;
-import org.apache.camel.Configuration;
-import org.apache.camel.component.hibernate.HibernateComponent;
-
-@Configuration
-public class HibernateSetup {
-
-    @BindToRegistry
-    public HibernateComponent hibernate() {
-        HibernateComponent hibernate = new HibernateComponent();
-        hibernate.setDataSource("shopDb");
-        hibernate.setEntityClasses(new Class[] { ShopOrder.class });
-        hibernate.setSchemaAction("update");
-        return hibernate;
-    }
-}
-----
-
-`shopDb` is the name of a `DataSource`:
+Hibernate must know your classes and your database. Put both into `application.properties`:
 
 [source,properties]
 ----
+camel.component.hibernate.entity-classes = com.shop.ShopOrder
+camel.component.hibernate.schema-action = update
 camel.beans.shopDb = #class:org.postgresql.ds.PGSimpleDataSource
 camel.beans.shopDb.url = jdbc:postgresql://localhost:5432/postgres
 camel.beans.shopDb.user = test
@@ -168,9 +145,11 @@ camel.beans.shopDb.password = test
 ----
 
 * For a connection pool, see xref:others:sql-connections.adoc[Connections]
-* With the Camel CLI, add `--dep=camel:hibernate`, as the class uses Hibernate
-* `schemaAction=update` makes the tables and adds new columns. This is for development. In production, use `validate`, which looks if the tables fit, or `none`, which is the default. `create`, `create-drop` and `drop` delete the tables with all data
-* To set properties of Hibernate, such as `hibernate.show_sql`, call `setHibernateProperties` with a `Map`
+* Write a comma between several classes
+* With more than one `DataSource`, also set `camel.component.hibernate.data-source` to the name of the right one
+* With the Camel CLI, add `--dep=camel:hibernate`, as your class uses annotations that come with it
+* `schema-action = update` makes the tables and adds new columns. This is for development. In production, use `validate`, which looks if the tables fit, or `none`, which is the default. `create`, `create-drop` and `drop` delete the tables with all data
+* Properties of Hibernate itself go into `hibernate-properties`, such as `+camel.component.hibernate.hibernate-properties[hibernate.show_sql] = true+`, which writes each SQL statement to the log
 
 [summary="A single SessionFactory in the registry, or sessionFactory on the component, is used and not closed",summary-hash=9e0c159a]
 === [[_using_an_existing_sessionfactory]][[_native_hibernate_sessionfactory_configuration]][[_hibernate_properties]]With Your Own SessionFactory
@@ -569,10 +548,10 @@ hibernate:com.shop.ShopOrder?selectionQuery=from ShopOrder&filter.country.code=D
 
 `tenantIdentifier=shop1` opens the session for this tenant. It cannot come from a header, so that nobody can read the data of others.
 
-[summary="No package scanning, no dynamic-map entities, no Stream in transacted routes",summary-hash=eefe98f5]
+[summary="No package scanning, no dynamic-map entities, no Stream in transacted routes",summary-hash=169c492c]
 == [[_limitations_and_deferred_features]]What Is Not Possible
 
-* Camel does not search for your classes. Name each one in `setEntityClasses`
+* Camel does not search for your classes. Name each one in `entity-classes`
 * Objects must be of a class. A `Map` in place of a class (`EntityMode.MAP`) does not work
 * `streaming=true` does not work in a route with `transacted`
 * With `streaming=true`, read the result before the route ends. Camel then closes the session. When you use the `Stream` in Java, close it yourself

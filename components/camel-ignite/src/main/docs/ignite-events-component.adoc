@@ -15,7 +15,7 @@ Hear what happens in an https://ignite.apache.org/docs/ignite2/latest/events/lis
 
 include::partial$component-facts.adoc[]
 
-[summary="events=EVT_NODE_JOINED,EVT_NODE_LEFT,EVT_NODE_FAILED; cache events need includeEventTypes in the IgniteConfiguration",summary-hash=db83ba9d]
+[summary="events=EVT_NODE_JOINED,EVT_NODE_LEFT,EVT_NODE_FAILED; cache events need includeEventTypes in the IgniteConfiguration",summary-hash=2b219dde]
 == [[_usage]]Example
 
 Write to the log when another copy of the application comes or goes:
@@ -56,14 +56,21 @@ YAML::
 ----
 ====
 
-The route needs an Ignite node that you start yourself. See xref:ignite-summary.adoc#_one_node_for_several_components[One Node for Several Components] for the code.
+One line in `application.properties` starts the Ignite node:
 
-The name after `ignite-events:` has no meaning. The body is the event, an object of Ignite. The names of all events are in its https://ignite.apache.org/releases/latest/javadoc/org/apache/ignite/events/EventType.html[EventType] class. Write them with a comma and without a space.
+[source,properties]
+----
+camel.component.ignite-events.ignite-configuration = #class:org.apache.ignite.configuration.IgniteConfiguration
+----
 
-[summary="Cache events such as EVT_CACHE_OBJECT_PUT are off by default, turn on with IgniteConfiguration.setIncludeEventTypes",summary-hash=d1bb3c3e]
+Java needs some `--add-opens` options for it, see xref:ignite-summary.adoc#_start_ignite[Start Ignite]. When you use more than one Ignite component, see xref:ignite-summary.adoc#_one_node_for_several_components[One Node for Several Components].
+
+The name after `ignite-events:` has no meaning. The body is the event, an object of Ignite. The names of all events are in its https://ignite.apache.org/releases/latest/javadoc/org/apache/ignite/events/EventType.html[EventType] class. Put a comma between them. A group such as `EVTS_CACHE` also works. When a name is wrong, the route does not start.
+
+[summary="Cache events such as EVT_CACHE_OBJECT_PUT are off by default, turn on with IgniteConfiguration.setIncludeEventTypes",summary-hash=220ef1a3]
 == Events of a Cache
 
-IMPORTANT: Most events are off in Ignite, as they cost time. Then your route gets nothing, and there is no error. Turn on the ones that you need, in the code that starts the node:
+IMPORTANT: Most events are off in Ignite, as they cost time. Then your route gets nothing, and there is no error. Only the events about nodes, and a few others, are always on. Turn on the ones that you need, in the code that starts the node:
 
 ._Java-only: turn on two events_
 [source,java]

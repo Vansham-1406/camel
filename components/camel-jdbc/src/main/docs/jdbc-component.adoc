@@ -120,7 +120,7 @@ CAUTION: Never write a value into the text of the SQL, as in `+WHERE customer = 
 
 All of them need `useHeadersAsParameters=true`.
 
-[summary="CamelJdbcUpdateCount; CamelRetrieveGeneratedKeys=true gives CamelGeneratedKeysRows; remove the header afterwards",summary-hash=4b9c974a]
+[summary="CamelJdbcUpdateCount; CamelRetrieveGeneratedKeys=true gives CamelGeneratedKeysRows; a later statement replaces the keys",summary-hash=6548b5b7]
 == Write a Row
 
 After an `INSERT`, `UPDATE` or `DELETE`, the header `CamelJdbcUpdateCount` has the number of rows, and the body stays the SQL. [[_generated_keys]]With the header `CamelRetrieveGeneratedKeys`, you also get the key that the database has made:
@@ -136,7 +136,6 @@ from("direct:order")
     .setBody(constant("INSERT INTO orders (customer, total)"
         + " VALUES (:?customer, CAST(:?total AS INTEGER))"))
     .to("jdbc:shopDb?useHeadersAsParameters=true")
-    .removeHeaders("CamelRetrieveGeneratedKeys")
     .log("New order ${header.CamelGeneratedKeysRows[0][id]}");
 ----
 
@@ -153,7 +152,6 @@ XML::
     <constant>INSERT INTO orders (customer, total) VALUES (:?customer, CAST(:?total AS INTEGER))</constant>
   </setBody>
   <to uri="jdbc:shopDb?useHeadersAsParameters=true"/>
-  <removeHeaders pattern="CamelRetrieveGeneratedKeys"/>
   <log message="New order ${header.CamelGeneratedKeysRows[0][id]}"/>
 </route>
 ----
@@ -179,14 +177,12 @@ YAML::
             uri: jdbc:shopDb
             parameters:
               useHeadersAsParameters: true
-        - removeHeaders:
-            pattern: "CamelRetrieveGeneratedKeys"
         - log:
             message: "New order ${header.CamelGeneratedKeysRows[0][id]}"
 ----
 ====
 
-Remove the header after the `INSERT`. Otherwise a `SELECT` later in the route fails.
+As long as this header is there, each later statement in the route replaces the keys. To use them after it, keep them in a xref:manual::variables.adoc[variable].
 
 A value that comes from HTTP or a file is a text. PostgreSQL does not put a text into a number column by itself, so `CAST` makes a number of it. Most other databases do this without `CAST`.
 

@@ -188,7 +188,7 @@ from("direct:orders")
 
 `toolContext.shop=berlin` on the endpoint adds a value that is always the same. Tools of MCP servers get these values too. A Camel route as a tool does not: it sees the exchange properties of the calling route, so set the user as a property there.
 
-[summary="mcpServer.demo.transportType=streamableHttp with url, or stdio with command and args; table of the mcpServer properties; oauthProfile; mcpTimeout",summary-hash=a06cb264]
+[summary="mcpServer.demo.transportType=streamableHttp with url, or stdio with command and args; table of the mcpServer properties; oauthProfile; mcpTimeout",summary-hash=ac6298c8]
 == [[_mcp_client_model_context_protocol]][[_streamable_http_transport]]MCP Servers
 
 An https://modelcontextprotocol.io[MCP] server offers tools that any AI application can use, for example to search files or to read a calendar. This endpoint uses the tools of a server at `localhost:3001`. You choose the name, here `demo`:
@@ -304,6 +304,9 @@ CAUTION: The program has the rights of your application. Only use servers that y
 | `command`, `args`
 | The program, and its parameters with commas between them
 
+| `protocolVersion`
+| The version of the protocol, for an older server. Without it, Camel uses the newest one
+
 | `oauthProfile`
 | Logs in with OAuth. <<_oauth_authentication_for_mcp_servers,See below>>
 |===
@@ -312,7 +315,7 @@ CAUTION: The program has the rights of your application. Only use servers that y
 * When Camel starts, it connects to the servers. If one is down, the route does not start
 * `mcpTimeout` is how many seconds a tool may take, by default 20
 * `camel-openai` uses another version of the MCP library than Spring AI. Do not use MCP with both in the same application
-* Older servers with Streamable HTTP can refuse the newest version of the protocol, and the route does not start. There is no option for this yet, see https://issues.apache.org/jira/browse/CAMEL-29166[CAMEL-29166]
+* Older servers can refuse the newest version of the protocol, and the route does not start. Set `protocolVersion=2025-06-18` for them
 
 [summary="camel-oauth and mcpServer.demo.oauthProfile=keycloak with camel.oauth.keycloak client-id, client-secret and token-endpoint properties",summary-hash=9694b238]
 === [[_oauth_authentication_for_mcp_servers]]Log in with OAuth
