@@ -110,9 +110,9 @@ public class DaprConfiguration implements Cloneable {
     private String key;
     @UriParam(label = "producer", prefix = "metadata.", multiValue = true,
               description = "Additional key-value pairs to pass as metadata to the Dapr building block, such as"
-                            + " metadata.namespace=production. Used by the state get, getBulk, delete and"
+                            + " metadata.namespace=production. Used by the state save, get, getBulk, delete and"
                             + " executeTransaction operations, pubSub, invokeBinding, secret and configuration; the"
-                            + " state save and saveBulk, invokeService, lock and workflow operations and the"
+                            + " state saveBulk, invokeService, lock and workflow operations and the"
                             + " consumers do not pass it. The CamelDaprMetadata header takes the place of these for"
                             + " one message, except for the secret operation unless allowSecretStoreAndKeyFromHeaders"
                             + " is enabled.")
@@ -396,10 +396,10 @@ public class DaprConfiguration implements Cloneable {
 
     /**
      * Additional key-value pairs to pass as metadata to the Dapr building block, such as metadata.namespace=production.
-     * Used by the state get, getBulk, delete and executeTransaction operations, pubSub, invokeBinding, secret and
-     * configuration; the state save and saveBulk, invokeService, lock and workflow operations and the consumers do not
-     * pass it. The CamelDaprMetadata header takes the place of these for one message, except for the secret operation
-     * unless allowSecretStoreAndKeyFromHeaders is enabled.
+     * Used by the state save, get, getBulk, delete and executeTransaction operations, pubSub, invokeBinding, secret and
+     * configuration; the state saveBulk, invokeService, lock and workflow operations and the consumers do not pass it.
+     * The CamelDaprMetadata header takes the place of these for one message, except for the secret operation unless
+     * allowSecretStoreAndKeyFromHeaders is enabled.
      */
     public void setMetadata(Map<String, String> metadata) {
         this.metadata = metadata;

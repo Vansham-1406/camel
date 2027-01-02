@@ -363,14 +363,16 @@ class DaprProducerTest extends CamelTestSupport {
 
     @Test
     void savesTextBodyAsBytes() {
-        when(client.saveState(eq("myStore"), eq("myKey"), isNull(), any(), (StateOptions) isNull())).thenReturn(Mono.empty());
+        when(client.saveState(eq("myStore"), eq("myKey"), isNull(), any(), isNull(), (StateOptions) isNull()))
+                .thenReturn(Mono.empty());
 
         Exchange exchange = template.request("dapr:state?stateOperation=save&stateStore=myStore&key=myKey&" + CLIENTS,
                 e -> e.getIn().setBody("hello"));
 
         assertNull(exchange.getException());
         ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
-        verify(client).saveState(eq("myStore"), eq("myKey"), isNull(), payload.capture(), (StateOptions) isNull());
+        verify(client).saveState(eq("myStore"), eq("myKey"), isNull(), payload.capture(), isNull(),
+                (StateOptions) isNull());
         assertBytes("hello", payload.getValue());
     }
 

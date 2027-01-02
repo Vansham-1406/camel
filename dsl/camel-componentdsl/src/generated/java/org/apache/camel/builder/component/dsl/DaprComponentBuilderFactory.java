@@ -463,9 +463,9 @@ public interface DaprComponentBuilderFactory {
     
         /**
          * Additional key-value pairs to pass as metadata to the Dapr building
-         * block, such as metadata.namespace=production. Used by the state get,
-         * getBulk, delete and executeTransaction operations, pubSub,
-         * invokeBinding, secret and configuration; the state save and saveBulk,
+         * block, such as metadata.namespace=production. Used by the state save,
+         * get, getBulk, delete and executeTransaction operations, pubSub,
+         * invokeBinding, secret and configuration; the state saveBulk,
          * invokeService, lock and workflow operations and the consumers do not
          * pass it. The CamelDaprMetadata header takes the place of these for
          * one message, except for the secret operation unless

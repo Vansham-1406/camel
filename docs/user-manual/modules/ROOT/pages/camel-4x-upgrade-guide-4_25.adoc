@@ -3703,6 +3703,14 @@ converted to `HttpExtension.NONE` without a warning, and `PATCH` was converted t
 The `pubSub` consumer now fails to start without the `pubSubName` or the `topic` option also when the `previewClient`
 option is set. Before, it subscribed with a `null` name or topic.
 
+=== camel-dapr - the state save operation uses the metadata
+
+[.upgrade-impact-behavior]#Behavior change#
+
+The `save` operation of `state` now passes the `metadata` option, or the `CamelDaprMetadata` header, to Dapr, as the
+other state operations do. Before, it ignored them. For example, `metadata.ttlInSeconds=60` on an endpoint that saves
+now takes effect, and the value expires.
+
 === camel-dataformat - a DataFormat bean of the same name configures the endpoint
 
 [.upgrade-impact-behavior]#Behavior change#

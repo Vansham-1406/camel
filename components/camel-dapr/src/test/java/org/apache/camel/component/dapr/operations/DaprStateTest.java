@@ -19,6 +19,7 @@ package org.apache.camel.component.dapr.operations;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import io.dapr.client.DaprClient;
 import io.dapr.client.domain.DeleteStateRequest;
@@ -54,6 +55,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -67,7 +69,7 @@ public class DaprStateTest extends CamelTestSupport {
     @Test
     void testSave() {
         when(endpoint.getClient()).thenReturn(client);
-        when(client.saveState(anyString(), anyString(), any(), any(Object.class), any()))
+        when(client.saveState(anyString(), anyString(), any(), any(Object.class), any(), any()))
                 .thenReturn(Mono.empty());
 
         DaprConfiguration configuration = new DaprConfiguration();
@@ -88,6 +90,36 @@ public class DaprStateTest extends CamelTestSupport {
         State<?> state = assertInstanceOf(State.class, operationResponse.getBody());
         assertEquals("myKey", state.getKey());
         assertArrayEquals("myBody".getBytes(StandardCharsets.UTF_8), (byte[]) state.getValue());
+    }
+
+    @Test
+    void testSaveSendsTheMetadata() {
+        when(endpoint.getClient()).thenReturn(client);
+        when(client.saveState(anyString(), anyString(), any(), any(Object.class), any(), any()))
+                .thenReturn(Mono.empty());
+
+        Map<String, String> metadata = Map.of("ttlInSeconds", "60");
+        DaprConfiguration configuration = new DaprConfiguration();
+        configuration.setOperation(DaprOperation.state);
+        configuration.setStateOperation(StateOperation.save);
+        configuration.setStateStore("myStateStore");
+        configuration.setKey("myKey");
+        configuration.setMetadata(metadata);
+        DaprStateHandler operation = new DaprStateHandler(new DaprConfigurationOptionsProxy(configuration), endpoint);
+
+        Exchange exchange = new DefaultExchange(context);
+        exchange.getMessage().setBody("myBody");
+        DaprOperationResponse response = operation.handle(exchange);
+
+        verify(client).saveState(eq("myStateStore"), eq("myKey"), any(), any(Object.class), eq(metadata), any());
+        assertEquals(metadata, assertInstanceOf(State.class, response.getBody()).getMetadata());
+
+        // the header takes the place of the option
+        Map<String, String> header = Map.of("contentType", "text/plain");
+        exchange.getMessage().setHeader(DaprConstants.METADATA, header);
+        operation.handle(exchange);
+
+        verify(client).saveState(eq("myStateStore"), eq("myKey"), any(), any(Object.class), eq(header), any());
     }
 
     @Test

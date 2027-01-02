@@ -73,11 +73,12 @@ public class DaprStateHandler implements DaprOperationHandler {
         String stateStore = configurationOptionsProxy.getStateStore(exchange);
         String key = configurationOptionsProxy.getKey(exchange);
         String eTag = configurationOptionsProxy.getETag(exchange);
+        Map<String, String> metadata = configurationOptionsProxy.getMetadata(exchange);
         StateOptions stateOptions = getStateOptions(exchange);
 
-        client.saveState(stateStore, key, eTag, payload, stateOptions).block();
+        client.saveState(stateStore, key, eTag, payload, metadata, stateOptions).block();
 
-        return DaprOperationResponse.create(new State<>(key, payload, eTag, stateOptions));
+        return DaprOperationResponse.create(new State<>(key, payload, eTag, metadata, stateOptions));
     }
 
     private DaprOperationResponse saveBulkState(Exchange exchange, DaprClient client) {
