@@ -12,118 +12,124 @@
 :group: Hazelcast
 :infra: hazelcast
 
-The http://www.hazelcast.com/[Hazelcast] ringbuffer component is one of Camel Hazelcast Components which allows you to access Hazelcast ringbuffer.
-Ringbuffer is a distributed data structure where the data is stored in a ring-like structure. You can think of it as a circular array with a certain capacity. 
+Keep the last items in a https://docs.hazelcast.com/hazelcast/latest/data-structures/ringbuffer[Hazelcast ringbuffer]. When it is full, a new item replaces the oldest one. All instances of your application share it.
 
 include::partial$component-facts.adoc[]
 
+[summary="add to hazelcast-ringbuffer:temperatures, readOnceTail gives the newest item",summary-hash=6eaa0cd0]
+== Example
+
+The first route stores a temperature. The second one gives the newest:
+
+[tabs]
+====
+Java::
++
+[source,java]
+----
+from("direct:measured")
+    .to("hazelcast-ringbuffer:temperatures?defaultOperation=add");
+
+from("direct:now")
+    .to("hazelcast-ringbuffer:temperatures?defaultOperation=readOnceTail")
+    .log("It is ${body} degrees");
+----
+
+XML::
++
+[source,xml]
+----
+<routes>
+  <route>
+    <from uri="direct:measured"/>
+    <to uri="hazelcast-ringbuffer:temperatures?defaultOperation=add"/>
+  </route>
+  <route>
+    <from uri="direct:now"/>
+    <to uri="hazelcast-ringbuffer:temperatures?defaultOperation=readOnceTail"/>
+    <log message="It is ${body} degrees"/>
+  </route>
+</routes>
+----
+
+YAML::
++
+[source,yaml]
+----
+- route:
+    from:
+      uri: direct:measured
+      steps:
+        - to:
+            uri: hazelcast-ringbuffer:temperatures
+            parameters:
+              defaultOperation: add
+
+- route:
+    from:
+      uri: direct:now
+      steps:
+        - to:
+            uri: hazelcast-ringbuffer:temperatures
+            parameters:
+              defaultOperation: readOnceTail
+        - log:
+            message: "It is ${body} degrees"
+----
+====
+
+Start one Hazelcast for all your routes, in `application.properties`:
+
+[source,properties]
+----
+camel.beans.hazelcast = #class:com.hazelcast.core.Hazelcast#newHazelcastInstance
+camel.component.hazelcast-ringbuffer.hazelcast-instance = #bean:hazelcast
+----
+
+With the Camel CLI, add `--dep=camel:hazelcast`, as the properties use a class of Hazelcast. Without these two lines, each endpoint starts a Hazelcast of its own. To use a Hazelcast server, see xref:hazelcast-summary.adoc#_connect_to_a_server[Connect to a server].
+
+A ringbuffer has room for 10,000 items. To change this, set `capacity` in the xref:hazelcast-summary.adoc#_settings_of_hazelcast[settings of Hazelcast].
+
+[summary="The operations of defaultOperation or the CamelHazelcastOperationType header: add, readOnceTail, readOnceHead, capacity, remainingCapacity",summary-hash=0652065c]
+== [[_ringbuffer_cache_producer]][[_example_for_put]][[_example_for_readonce_from_head]]Operations
+
+Set the operation with `defaultOperation` on the endpoint. The header `CamelHazelcastOperationType` is stronger than the option. Without both, the message fails.
+
+[cols="2,3,4",options="header"]
+|===
+| Operation | What you give | What happens
+
+| `add`
+| Body
+| Adds the body. After it, the body is the number of the item: 0, 1, 2 and so on
+
+| `readOnceTail`
+| 
+| The body is the newest item
+
+| `readOnceHead`
+| 
+| The body is the oldest item that is still there
+
+| `capacity`
+| 
+| The body is how many items have room
+
+| `remainingCapacity`
+| 
+| The body is how many more fit in before the oldest goes. It changes only when the items have a time to live. Otherwise it is always the same as `capacity`
+|===
+
+Reading does not remove an item, so the next message gets it again. When the ringbuffer is empty, reading waits until there is an item.
+
+[summary="hazelcast-ringbuffer:name with options; the tables of component and endpoint options and headers",summary-hash=d19db56a]
+== URI format
+
+----
+hazelcast-ringbuffer:name[?options]
+----
+
 include::partial$component-options-links.adoc[]
-
-[summary="The producer operations: add, readOnceHead, readOnceTail, remainingCapacity and capacity",summary-hash=25871528]
-== ringbuffer cache producer 
-
-The ringbuffer producer provides 5 operations:
-
-* add
-* readOnceHead
-* readOnceTail
-* remainingCapacity
-* capacity
-
-[summary="Adding an item with CamelHazelcastOperationType=add, in Java, XML and YAML",summary-hash=e4cda108]
-=== Example for *put*:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:put")
-.setHeader("CamelHazelcastOperationType", constant("add"))
-.to("hazelcast-ringbuffer:bar");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-    <from uri="direct:put"/>
-    <log message="put.."/>
-    <setHeader name="CamelHazelcastOperationType">
-        <constant>add</constant>
-    </setHeader>
-    <to uri="hazelcast-ringbuffer:foo"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:put
-      steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: add
-        - to:
-            uri: hazelcast-ringbuffer:foo
-----
-====
-
-[summary="Reading the head item with CamelHazelcastOperationType=readOnceHead and sending it to seda, in Java, XML and YAML",summary-hash=26bd7c41]
-=== Example for *readonce from head*:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:get")
-    .setHeader("CamelHazelcastOperationType", constant("readOnceHead"))
-    .to("hazelcast-ringbuffer:bar")
-    .to("seda:out");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="direct:get"/>
-  <setHeader name="CamelHazelcastOperationType">
-    <constant>readOnceHead</constant>
-  </setHeader>
-  <to uri="hazelcast-ringbuffer:bar"/>
-  <to uri="seda:out"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:get
-      steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: readOnceHead
-        - to:
-            uri: hazelcast-ringbuffer:bar
-        - to:
-            uri: seda:out
-----
-====
 
 // component options: START
 include::partial$component-configure-options.adoc[]

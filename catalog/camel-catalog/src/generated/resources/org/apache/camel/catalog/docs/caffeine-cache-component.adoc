@@ -9,36 +9,16 @@
 :component-header: Only producer is supported
 :category: cache,clustering
 
-The Caffeine Cache component enables you to perform caching operations using
-the simple cache from Caffeine.
+Keep values in the memory of your application with https://github.com/ben-manes/caffeine[Caffeine], so that a slow step is not done again and again.
 
-TIP: Is this the right one? See xref:manual::choosing.adoc#_remembering_something[Which one should I use] for caches.
+TIP: To keep the result of some steps of a route, the xref:eips:cache-eip.adoc[Cache EIP] is simpler. Use this component to work with the entries yourself. For other caches, see xref:manual::choosing.adoc#_remembering_something[Which one should I use].
 
 include::partial$component-facts.adoc[]
 
-include::partial$component-options-links.adoc[]
+[summary="GET a price; when CamelCaffeineActionHasResult is false, call the service and PUT it",summary-hash=5e7d9e2e]
+== [[_examples]]Example
 
------------------------------
-caffeine-cache://cacheName[?options]
------------------------------
-
-You can append query options to the URI in the following format: `?option=value&option=#beanRef&...`.
-
-[summary="Checking the result of a cache operation through the status headers",summary-hash=e3b0c442]
-== Usage
-
-[summary="The CamelCaffeineActionHasResult and CamelCaffeineActionSucceeded headers give the status of each cache operation",summary-hash=b1f74e1f]
-=== Checking the operation result
-
-Each time you'll use an operation on the cache, you'll have two different headers to check for status:
-
-* `CamelCaffeineActionHasResult`
-* `CamelCaffeineActionSucceeded`
-
-[summary="Route that does action=PUT then action=GET with key=1 on the same cache in the registry; Java, XML and YAML",summary-hash=6abaf066]
-== Examples
-
-You can use your cache with the following code:
+The route looks for the price in the cache. When it is not there, the route asks the service, and stores the answer:
 
 [tabs]
 ====
@@ -46,24 +26,47 @@ Java::
 +
 [source,java]
 ----
-from("direct://start")
-    .to("caffeine-cache://cache?action=PUT&key=1")
-    .to("caffeine-cache://cache?key=1&action=GET")
-    .log("Test! ${body}")
-    .to("mock:result");
+from("platform-http:/prices/{product}")
+    .setHeader("CamelCaffeineKey", simple("${header.product}"))
+    .to("caffeine-cache:prices?action=GET&maximumSize=1000")
+    .choice()
+        .when(simple("${header.CamelCaffeineActionHasResult} == false"))
+            .to("direct:ask-service")
+            .to("caffeine-cache:prices?action=PUT")
+    .end();
+
+from("direct:ask-service")
+    .log("Asking for ${header.product}")
+    .setBody(simple("${random(10,99)} EUR"));
 ----
 
 XML::
 +
 [source,xml]
 ----
-<route>
-  <from uri="direct://start"/>
-  <to uri="caffeine-cache://cache?action=PUT&amp;key=1"/>
-  <to uri="caffeine-cache://cache?key=1&amp;action=GET"/>
-  <log message="Test! ${body}"/>
-  <to uri="mock:result"/>
-</route>
+<routes>
+  <route>
+    <from uri="platform-http:/prices/{product}"/>
+    <setHeader name="CamelCaffeineKey">
+      <simple>${header.product}</simple>
+    </setHeader>
+    <to uri="caffeine-cache:prices?action=GET&amp;maximumSize=1000"/>
+    <choice>
+      <when>
+        <simple>${header.CamelCaffeineActionHasResult} == false</simple>
+        <to uri="direct:ask-service"/>
+        <to uri="caffeine-cache:prices?action=PUT"/>
+      </when>
+    </choice>
+  </route>
+  <route>
+    <from uri="direct:ask-service"/>
+    <log message="Asking for ${header.product}"/>
+    <setBody>
+      <simple>${random(10,99)} EUR</simple>
+    </setBody>
+  </route>
+</routes>
 ----
 
 YAML::
@@ -72,26 +75,159 @@ YAML::
 ----
 - route:
     from:
-      uri: direct://start
+      uri: platform-http:/prices/{product}
       steps:
+        - setHeader:
+            name: CamelCaffeineKey
+            expression:
+              simple:
+                expression: "${header.product}"
         - to:
-            uri: caffeine-cache://cache
+            uri: caffeine-cache:prices
             parameters:
-              action: PUT
-              key: 1
-        - to:
-            uri: caffeine-cache://cache
-            parameters:
-              key: 1
               action: GET
+              maximumSize: 1000
+        - choice:
+            when:
+              - expression:
+                  simple:
+                    expression: "${header.CamelCaffeineActionHasResult} == false"
+                steps:
+                  - to:
+                      uri: direct:ask-service
+                  - to:
+                      uri: caffeine-cache:prices
+                      parameters:
+                        action: PUT
+
+- route:
+    from:
+      uri: direct:ask-service
+      steps:
         - log:
-            message: "Test! ${body}"
-        - to:
-            uri: mock:result
+            message: "Asking for ${header.product}"
+        - setBody:
+            expression:
+              simple:
+                expression: "${random(10,99)} EUR"
 ----
 ====
 
-In this way, you'll work always on the same cache in the registry.
+The second route stands for the slow service. Call it twice: you get the same price, and the log shows only one question.
+
+[source,bash]
+----
+curl http://localhost:8080/prices/lamp
+curl http://localhost:8080/prices/lamp
+----
+
+* `prices` is the name of the cache. All endpoints with this name use the same one
+* The key is always text. Camel changes other values to text
+* Each instance of your application has its own cache, which is empty after a restart. To share one, use xref:hazelcast-map-component.adoc[Hazelcast], xref:infinispan-component.adoc[Infinispan] or xref:spring-redis-component.adoc[Redis]
+
+[summary="maximumSize with SIZE_BASED, or expireAfterWriteTime in seconds with TIME_BASED; the first endpoint to start makes the cache",summary-hash=ad7e5278]
+== How Much and How Long
+
+By default, a cache has no limit, and nothing goes away. So always set one of these:
+
+[cols="3,3",options="header"]
+|===
+| You want | Options
+
+| At most 1,000 entries
+| `maximumSize=1000`
+
+| Entries go after 10 minutes
+| `evictionType=TIME_BASED`, `expireAfterWriteTime=600` and `expireAfterAccessTime=600`
+|===
+
+With `TIME_BASED`, an entry goes at the first of the two times. Both are 300 seconds if you do not set them. `maximumSize` has no effect then.
+
+IMPORTANT: The endpoint that starts first makes the cache, and only its options count. So set them on all endpoints of the cache, or for the component, in `application.properties`:
+
+[source,properties]
+----
+camel.component.caffeine-cache.eviction-type = TIME_BASED
+camel.component.caffeine-cache.expire-after-write-time = 600
+camel.component.caffeine-cache.expire-after-access-time = 600
+----
+
+[summary="GET, PUT, INVALIDATE, GET_ALL, PUT_ALL, INVALIDATE_ALL, AS_MAP, CLEANUP",summary-hash=56260b3c]
+== [[_usage]]Actions
+
+Set the action with `action`. The header `CamelCaffeineAction` is stronger than the option.
+
+[cols="2,3,4",options="header"]
+|===
+| Action | What you give | What happens
+
+| `GET`
+| Key
+| The body is the value. When the key is not there, the body stays as it is
+
+| `PUT`
+| Key, body
+| Stores the body. The old value, if there was one, is in the header `CamelCaffeineOldValue`
+
+| `INVALIDATE`
+| Key
+| Removes the entry
+
+| `GET_ALL`
+| Keys
+| The body is a `Map` of the entries that are there
+
+| `PUT_ALL`
+| A `Map` as the body
+| Stores all its entries
+
+| `INVALIDATE_ALL`
+| Keys, or nothing
+| Removes these entries. Without the header, all of them
+
+| `AS_MAP`
+| 
+| The body is the whole cache as a `Map`. A change of it changes the cache
+
+| `CLEANUP`
+| 
+| Removes what has expired now, and not some time later
+|===
+
+* The key is the header `CamelCaffeineKey`, or the option `key`. Several keys are in `CamelCaffeineKeys`, as a list or as a text with commas
+* The header `CamelCaffeineValue` is stored in place of the body, when it is there
+[[_checking_the_operation_result]]* After each action, `CamelCaffeineActionHasResult` tells whether there is a new body. `CamelCaffeineActionSucceeded` is always `true`, as an action that does not work fails the message
+
+[summary="A com.github.benmanes.caffeine.cache.Cache bean with the cache name is used in place of a new one",summary-hash=b70de298]
+== A Cache of Your Own
+
+For all that Caffeine can do, make the cache yourself. A `Cache` bean with the name of the cache is used:
+
+._Java-only: a cache that is at most 10 MB, by the length of the texts_
+[source,java]
+----
+@BindToRegistry("prices")
+public Cache<String, String> prices() {
+    return Caffeine.newBuilder()
+            .maximumWeight(10_000_000)
+            .weigher((String key, String value) -> value.length())
+            .build();
+}
+----
+
+[summary="CaffeineIdempotentRepository and CaffeineAggregationRepository",summary-hash=183fb9fc]
+== For Other EIPs
+
+`CaffeineIdempotentRepository` remembers the messages for the xref:eips:idempotentConsumer-eip.adoc[Idempotent Consumer], and `CaffeineAggregationRepository` the groups for the xref:eips:aggregate-eip.adoc[Aggregate EIP]. Both are in the memory only, so they forget all at a restart.
+
+[summary="caffeine-cache:cacheName with options; the tables of component and endpoint options and headers",summary-hash=516a1838]
+== URI format
+
+----
+caffeine-cache:cacheName[?options]
+----
+
+include::partial$component-options-links.adoc[]
 
 // component options: START
 include::partial$component-configure-options.adoc[]

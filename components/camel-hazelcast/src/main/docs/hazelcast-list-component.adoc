@@ -12,31 +12,14 @@
 :group: Hazelcast
 :infra: hazelcast
 
-The http://www.hazelcast.com/[Hazelcast] List component is one of Camel Hazelcast Components which allows you to access a Hazelcast distributed list.
+Keep items in their order in a https://docs.hazelcast.com/hazelcast/latest/data-structures/list[Hazelcast list], which all instances of your application share.
 
 include::partial$component-facts.adoc[]
 
-include::partial$component-options-links.adoc[]
+[summary="add to hazelcast-list:visited and getAll",summary-hash=f95a7299]
+== Example
 
-[summary="The tables of component options, endpoint options and headers",summary-hash=e3b0c442]
-== Options
-
-[summary="The producer operations add, addAll, setvalue, get, removevalue, removeAll, clear and retainAll",summary-hash=8bc9d7e0]
-== List producer – to(“hazelcast-list:foo”)
-
-The list producer provides eight operations:
-
-* add
-* addAll
-* setvalue
-* get
-* removevalue
-* removeAll
-* clear
-* retainAll
-
-[summary="The add operation set with the CamelHazelcastOperationType header, in Java, XML and YAML",summary-hash=53522423]
-=== Example for *add*:
+The first route adds a page to the list. The second one gives the whole list:
 
 [tabs]
 ====
@@ -44,9 +27,127 @@ Java::
 +
 [source,java]
 ----
-from("direct:add")
-    .setHeader("CamelHazelcastOperationType", constant("add"))
-    .to("hazelcast-list:bar");
+from("direct:visit")
+    .to("hazelcast-list:visited?defaultOperation=add");
+
+from("direct:visited")
+    .to("hazelcast-list:visited?defaultOperation=getAll")
+    .log("${body.size} pages: ${body}");
+----
+
+XML::
++
+[source,xml]
+----
+<routes>
+  <route>
+    <from uri="direct:visit"/>
+    <to uri="hazelcast-list:visited?defaultOperation=add"/>
+  </route>
+  <route>
+    <from uri="direct:visited"/>
+    <to uri="hazelcast-list:visited?defaultOperation=getAll"/>
+    <log message="${body.size} pages: ${body}"/>
+  </route>
+</routes>
+----
+
+YAML::
++
+[source,yaml]
+----
+- route:
+    from:
+      uri: direct:visit
+      steps:
+        - to:
+            uri: hazelcast-list:visited
+            parameters:
+              defaultOperation: add
+
+- route:
+    from:
+      uri: direct:visited
+      steps:
+        - to:
+            uri: hazelcast-list:visited
+            parameters:
+              defaultOperation: getAll
+        - log:
+            message: "${body.size} pages: ${body}"
+----
+====
+
+Start one Hazelcast for all your routes, in `application.properties`:
+
+[source,properties]
+----
+camel.beans.hazelcast = #class:com.hazelcast.core.Hazelcast#newHazelcastInstance
+camel.component.hazelcast-list.hazelcast-instance = #bean:hazelcast
+----
+
+With the Camel CLI, add `--dep=camel:hazelcast`, as the properties use a class of Hazelcast. Without these two lines, each endpoint starts a Hazelcast of its own. To use a Hazelcast server, see xref:hazelcast-summary.adoc#_connect_to_a_server[Connect to a server].
+
+The whole list is on one instance, and a copy of it on another one. So it must fit into the memory of one instance. For much data, use a xref:hazelcast-map-component.adoc[map].
+
+[summary="The operations of defaultOperation or the CamelHazelcastOperationType header: add, addAll, get, getAll, setValue, removeValue, removeAll, retainAll, clear",summary-hash=06afb27d]
+== [[_options]][[_list_producer_tohazelcast_listfoo]][[_example_for_add]][[_example_for_get]][[_example_for_setvalue]][[_example_for_removevalue]]Operations
+
+Set the operation with `defaultOperation` on the endpoint. The header `CamelHazelcastOperationType` is stronger than the option. Without both, the message fails.
+
+[cols="2,3,4",options="header"]
+|===
+| Operation | What you give | What happens
+
+| `add`
+| Body
+| Adds the body at the end, or at the position
+
+| `addAll`
+| A collection as the body
+| Adds all its items
+
+| `get`
+| Position
+| The body is the item at this position
+
+| `getAll`
+| 
+| The body is a copy of the whole list
+
+| `setValue`
+| Position, body
+| Replaces the item at this position
+
+| `removeValue`
+| Position, or the body
+| Removes the item at this position. Without a position, the first one that is equal to the body
+
+| `removeAll`
+| A collection as the body
+| Removes all these items
+
+| `retainAll`
+| A collection as the body
+| Removes all items that are not in the collection
+
+| `clear`
+| 
+| Removes all items
+|===
+
+The position is the header `CamelHazelcastObjectIndex`. The first item is at 0. The header must be an `Integer`, and not a text. So in XML and YAML, give the type of the constant:
+
+[tabs]
+====
+Java::
++
+[source,java]
+----
+from("direct:first")
+    .setHeader("CamelHazelcastObjectIndex", constant(0))
+    .to("hazelcast-list:visited?defaultOperation=get")
+    .log("The first page was ${body}");
 ----
 
 XML::
@@ -54,11 +155,12 @@ XML::
 [source,xml]
 ----
 <route>
-  <from uri="direct:add"/>
-  <setHeader name="CamelHazelcastOperationType">
-    <constant>add</constant>
+  <from uri="direct:first"/>
+  <setHeader name="CamelHazelcastObjectIndex">
+    <constant resultType="int">0</constant>
   </setHeader>
-  <to uri="hazelcast-list:bar"/>
+  <to uri="hazelcast-list:visited?defaultOperation=get"/>
+  <log message="The first page was ${body}"/>
 </route>
 ----
 
@@ -68,20 +170,27 @@ YAML::
 ----
 - route:
     from:
-      uri: direct:add
+      uri: direct:first
       steps:
         - setHeader:
-            name: CamelHazelcastOperationType
+            name: CamelHazelcastObjectIndex
             expression:
               constant:
-                expression: add
+                expression: "0"
+                resultType: int
         - to:
-            uri: hazelcast-list:bar
+            uri: hazelcast-list:visited
+            parameters:
+              defaultOperation: get
+        - log:
+            message: "The first page was ${body}"
 ----
 ====
 
-[summary="The get operation with the CamelHazelcastOperationType header, result sent to seda:out, in Java, XML and YAML",summary-hash=a4df0312]
-=== Example for *get*:
+The header stays on the message. Remove it before the next `add` or `removeValue`, if they should not use it. A position that the list does not have fails the message.
+
+[summary="from hazelcast-list: CamelHazelcastListenerAction added or removed; the body is an ItemEvent, its getItem the item",summary-hash=e83b853f]
+== [[_list_consumer_fromhazelcast_listfoo]]Receive Changes
 
 [tabs]
 ====
@@ -89,10 +198,8 @@ Java::
 +
 [source,java]
 ----
-from("direct:get")
-    .setHeader("CamelHazelcastOperationType", constant("get"))
-    .to("hazelcast-list:bar")
-    .to("seda:out");
+from("hazelcast-list:visited")
+    .log("${header.CamelHazelcastListenerAction}: ${body.item}");
 ----
 
 XML::
@@ -100,12 +207,8 @@ XML::
 [source,xml]
 ----
 <route>
-  <from uri="direct:get"/>
-  <setHeader name="CamelHazelcastOperationType">
-    <constant>get</constant>
-  </setHeader>
-  <to uri="hazelcast-list:bar"/>
-  <to uri="seda:out"/>
+  <from uri="hazelcast-list:visited"/>
+  <log message="${header.CamelHazelcastListenerAction}: ${body.item}"/>
 </route>
 ----
 
@@ -115,200 +218,23 @@ YAML::
 ----
 - route:
     from:
-      uri: direct:get
-      steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: get
-        - to:
-            uri: hazelcast-list:bar
-        - to:
-            uri: seda:out
-----
-====
-
-[summary="The setvalue operation set with the CamelHazelcastOperationType header, in Java, XML and YAML",summary-hash=5430a4dc]
-=== Example for *setvalue*:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:set")
-    .setHeader("CamelHazelcastOperationType", constant("setvalue"))
-    .to("hazelcast-list:bar");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="direct:set"/>
-  <setHeader name="CamelHazelcastOperationType">
-    <constant>setvalue</constant>
-  </setHeader>
-  <to uri="hazelcast-list:bar"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:set
-      steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: setvalue
-        - to:
-            uri: hazelcast-list:bar
-----
-====
-
-[summary="removevalue in Java, XML, YAML; the CamelHazelcastObjectIndex header, required by get; getAll returns a copy of the list as the body",summary-hash=9410cea1]
-=== Example for *removevalue*:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:removevalue")
-    .setHeader("CamelHazelcastOperationType", constant("removevalue"))
-    .to("hazelcast-list:bar");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="direct:removevalue"/>
-  <setHeader name="CamelHazelcastOperationType">
-    <constant>removevalue</constant>
-  </setHeader>
-  <to uri="hazelcast-list:bar"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:removevalue
-      steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: removevalue
-        - to:
-            uri: hazelcast-list:bar
-----
-====
-
-Note that *CamelHazelcastObjectIndex* header is used for indexing
-purpose. The *get* operation needs it: without the header the producer fails.
-The *getAll* operation sets a copy of the items of the list as the message body.
-
-
-[summary="Consumer of add and remove events, the CamelHazelcastListenerAction header (added, removed) in a choice, in Java, XML and YAML",summary-hash=4bf94ead]
-== List consumer – from(“hazelcast-list:foo”)
-
-The list consumer provides two operations:
-* add
-* remove
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("hazelcast-list:mm")
-    .log("object...")
-    .choice()
-        .when(header("CamelHazelcastListenerAction").isEqualTo("added"))
-            .log("...added")
-            .to("mock:added")
-        .when(header("CamelHazelcastListenerAction").isEqualTo("removed"))
-            .log("...removed")
-            .to("mock:removed")
-        .otherwise()
-            .log("fail!");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="hazelcast-list:mm"/>
-  <log message="object..."/>
-  <choice>
-    <when>
-      <simple>${header.CamelHazelcastListenerAction} == 'added'</simple>
-      <log message="...added"/>
-      <to uri="mock:added"/>
-    </when>
-    <when>
-      <simple>${header.CamelHazelcastListenerAction} == 'removed'</simple>
-      <log message="...removed"/>
-      <to uri="mock:removed"/>
-    </when>
-    <otherwise>
-      <log message="fail!"/>
-    </otherwise>
-  </choice>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: hazelcast-list:mm
+      uri: hazelcast-list:visited
       steps:
         - log:
-            message: "object..."
-        - choice:
-            when:
-              - expression:
-                  simple:
-                    expression: "${header.CamelHazelcastListenerAction} == 'added'"
-                steps:
-                  - log:
-                      message: "...added"
-                  - to:
-                      uri: mock:added
-              - expression:
-                  simple:
-                    expression: "${header.CamelHazelcastListenerAction} == 'removed'"
-                steps:
-                  - log:
-                      message: "...removed"
-                  - to:
-                      uri: mock:removed
-            otherwise:
-              steps:
-                - log:
-                    message: "fail!"
+            message: "${header.CamelHazelcastListenerAction}: ${body.item}"
 ----
 ====
+
+`CamelHazelcastListenerAction` is `added` or `removed`. The body is an `ItemEvent` of Hazelcast, so the item is `+${body.item}+`. Each instance with this route gets each change.
+
+[summary="hazelcast-list:name with options; the tables of component and endpoint options and headers",summary-hash=22d7129b]
+== URI format
+
+----
+hazelcast-list:name[?options]
+----
+
+include::partial$component-options-links.adoc[]
 
 // component options: START
 include::partial$component-configure-options.adoc[]

@@ -9,29 +9,61 @@
 :component-header: Only producer is supported
 :category: cache,clustering
 
-The Caffeine LoadCache component enables you to perform caching operations using
-the LoadingCache from Caffeine.
+Keep values in the memory of your application with https://github.com/ben-manes/caffeine[Caffeine]. When a value is not there, the cache gets it itself, with a loader that you write.
 
 include::partial$component-facts.adoc[]
 
-[summary="caffeine-loadcache://cacheName with query options and bean references; options and headers tables",summary-hash=c073b865]
-== URI format
+[summary="A CacheLoader bean makes the value of a key that is not in the cache; GET with CamelCaffeineKey",summary-hash=beaf30ab]
+== [[_usage]]Example
 
------------------------------
-caffeine-loadcache://cacheName[?options]
------------------------------
+The route only asks the cache. For a product that is not there, the cache calls `priceLoader`:
 
-include::partial$component-options-links.adoc[]
+[tabs]
+====
+Java::
++
+[source,java]
+----
+@BindToRegistry("priceLoader")
+public CacheLoader<String, String> priceLoader() {
+    return key -> "price of " + key;
+}
 
-[summary="cacheLoader loads a missing key on the first GET; cache shared by name; Groovy loader bean and CamelCaffeineKey YAML example",summary-hash=4d791ba1]
-== Usage
+@Override
+public void configure() {
+    from("direct:price")
+        .setHeader("CamelCaffeineKey", simple("${header.product}"))
+        .to("caffeine-loadcache:prices?action=GET&cacheLoader=#priceLoader"
+            + "&maximumSize=1000")
+        .log("${body}");
+}
+----
 
-A loading cache has a `cacheLoader`, which makes the value of a key that is not in the cache yet.
-The first GET of a key calls the loader, and the next GETs of that key get the value from the cache.
-The cache is shared by name, so all `caffeine-loadcache:prices` endpoints use the same cache.
+XML::
++
+[source,xml]
+----
+<camel>
+  <bean name="priceLoader" scriptLanguage="groovy"
+        type="com.github.benmanes.caffeine.cache.CacheLoader">
+    <script>
+      { key -&gt; 'price of ' + key } as com.github.benmanes.caffeine.cache.CacheLoader
+    </script>
+  </bean>
+  <route>
+    <from uri="direct:price"/>
+    <setHeader name="CamelCaffeineKey">
+      <simple>${header.product}</simple>
+    </setHeader>
+    <to uri="caffeine-loadcache:prices?action=GET&amp;
+             cacheLoader=#priceLoader&amp;maximumSize=1000"/>
+    <log message="${body}"/>
+  </route>
+</camel>
+----
 
-In this example, the loader is a Groovy closure, and the key comes from the `CamelCaffeineKey` header:
-
+YAML::
++
 [source,yaml]
 ----
 - beans:
@@ -53,11 +85,29 @@ In this example, the loader is a Groovy closure, and the key comes from the `Cam
             parameters:
               action: GET
               cacheLoader: "#priceLoader"
+              maximumSize: 1000
         - log:
             message: "${body}"
 ----
+====
 
-The operations and their result headers are the same as for the xref:caffeine-cache-component.adoc[Caffeine Cache] component.
+The script needs `camel-groovy`. With the Camel CLI, add `--dep=camel:caffeine`, and in XML and YAML also `--dep=camel:groovy`.
+
+* While the loader works, other messages with the same key wait for it, so it is called only once. This is the difference to xref:caffeine-cache-component.adoc[Caffeine Cache], where two messages at the same time both ask the service
+* When the loader fails, the message fails, and nothing is stored. When it gives `null`, the body stays as it is
+* The loader gets only the key, and not the message
+* `GET_ALL` calls the loader for each key that is not there
+
+All else is the same as for xref:caffeine-cache-component.adoc[Caffeine Cache]: the xref:caffeine-cache-component.adoc#_actions[actions], their headers, and the options for xref:caffeine-cache-component.adoc#_how_much_and_how_long[how much and how long]. The name of the component in `application.properties` is then `caffeine-loadcache`.
+
+[summary="caffeine-loadcache:cacheName with options; the tables of component and endpoint options and headers",summary-hash=b4f6ad20]
+== URI format
+
+----
+caffeine-loadcache:cacheName[?options]
+----
+
+include::partial$component-options-links.adoc[]
 
 // component options: START
 include::partial$component-configure-options.adoc[]

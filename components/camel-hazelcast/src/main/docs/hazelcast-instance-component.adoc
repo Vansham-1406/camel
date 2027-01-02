@@ -12,19 +12,12 @@
 :group: Hazelcast
 :infra: hazelcast
 
-The http://www.hazelcast.com/[Hazelcast] instance component is one of Camel Hazelcast Components which allows you to consume join/leave events of the cache instance in the cluster.
-Hazelcast makes sense in one single "server node", but it's extremely powerful in a clustered environment.
+Receive a message when an instance joins your Hazelcast cluster or leaves it.
 
 include::partial$component-facts.adoc[]
 
-include::partial$component-options-links.adoc[]
-
-[summary="Consumer fires when a cache instance joins or leaves the cluster; choice on CamelHazelcastListenerAction added or removed in Java, XML, YAML",summary-hash=2868eded]
-== instance consumer - from("hazelcast-instance:foo")
-
-The instance consumer fires if a new cache instance joins or leaves the cluster.
- 
-Here's a sample:
+[summary="from hazelcast-instance: CamelHazelcastListenerAction added or removed, with host and port",summary-hash=e5c42cac]
+== [[_instance_consumer_fromhazelcast_instancefoo]]Example
 
 [tabs]
 ====
@@ -32,15 +25,9 @@ Java::
 +
 [source,java]
 ----
-from("hazelcast-instance:foo")
-    .log("instance...")
-    .choice()
-        .when(header("CamelHazelcastListenerAction").isEqualTo("added"))
-            .log("...added")
-            .to("mock:added")
-        .otherwise()
-            .log("...removed")
-            .to("mock:removed");
+from("hazelcast-instance:cluster")
+    .log("${header.CamelHazelcastListenerAction}:"
+        + " ${header.CamelHazelcastInstanceHost}:${header.CamelHazelcastInstancePort}");
 ----
 
 XML::
@@ -48,19 +35,8 @@ XML::
 [source,xml]
 ----
 <route>
-  <from uri="hazelcast-instance:foo"/>
-  <log message="instance..."/>
-  <choice>
-    <when>
-      <simple>${header.CamelHazelcastListenerAction} == 'added'</simple>
-      <log message="...added"/>
-      <to uri="mock:added"/>
-    </when>
-    <otherwise>
-      <log message="...removed"/>
-      <to uri="mock:removed"/>
-    </otherwise>
-  </choice>
+  <from uri="hazelcast-instance:cluster"/>
+  <log message="${header.CamelHazelcastListenerAction}: ${header.CamelHazelcastInstanceHost}:${header.CamelHazelcastInstancePort}"/>
 </route>
 ----
 
@@ -70,28 +46,45 @@ YAML::
 ----
 - route:
     from:
-      uri: hazelcast-instance:foo
+      uri: hazelcast-instance:cluster
       steps:
         - log:
-            message: "instance..."
-        - choice:
-            when:
-              - expression:
-                  simple:
-                    expression: "${header.CamelHazelcastListenerAction} == 'added'"
-                steps:
-                  - log:
-                      message: "...added"
-                  - to:
-                      uri: mock:added
-            otherwise:
-              steps:
-                - log:
-                    message: "...removed"
-                - to:
-                    uri: mock:removed
+            message: "${header.CamelHazelcastListenerAction}: ${header.CamelHazelcastInstanceHost}:${header.CamelHazelcastInstancePort}"
 ----
 ====
+
+Start one Hazelcast for all your routes, in `application.properties`:
+
+[source,properties]
+----
+camel.beans.hazelcast = #class:com.hazelcast.core.Hazelcast#newHazelcastInstance
+camel.component.hazelcast-instance.hazelcast-instance = #bean:hazelcast
+----
+
+With the Camel CLI, add `--dep=camel:hazelcast`, as the properties use a class of Hazelcast. Without these two lines, each endpoint starts a Hazelcast of its own. To use a Hazelcast server, see xref:hazelcast-summary.adoc#_connect_to_a_server[Connect to a server].
+
+Start the application, and then a second one on another port. The first one writes:
+
+[source,text]
+----
+added: 192.168.1.20:5702
+----
+
+* The name in the URI has no meaning
+* `CamelHazelcastListenerAction` is `added` or `removed`. The body is empty
+* You do not get a message for the instances that were there before the route started
+* When an instance stops hard, such as by a crash of the computer, it can take a minute until the others see it
+
+To run a route on only one instance of the cluster, see xref:manual::clustering.adoc[Clustering].
+
+[summary="hazelcast-instance:name with options; the tables of component and endpoint options and headers",summary-hash=cae5c5c1]
+== URI format
+
+----
+hazelcast-instance:name[?options]
+----
+
+include::partial$component-options-links.adoc[]
 
 // component options: START
 include::partial$component-configure-options.adoc[]

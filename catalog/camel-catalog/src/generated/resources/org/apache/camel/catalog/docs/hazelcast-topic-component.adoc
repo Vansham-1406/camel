@@ -12,22 +12,14 @@
 :group: Hazelcast
 :infra: hazelcast
 
-The http://www.hazelcast.com/[Hazelcast] Topic component is one of Camel Hazelcast Components which allows you to access Hazelcast distributed topic.
+Send a message to all instances of your application at once with a https://docs.hazelcast.com/hazelcast/latest/data-structures/topic[Hazelcast topic].
 
 include::partial$component-facts.adoc[]
 
-include::partial$component-options-links.adoc[]
+[summary="Publish to hazelcast-topic:news; each consumer gets it; the message is in body.messageObject",summary-hash=53438902]
+== [[_options]][[_topic_producer_tohazelcast_topicfoo]][[_example_for_publish]][[_topic_consumer_fromhazelcast_topicfoo]]Example
 
-[summary="The tables of component options, endpoint options and message headers",summary-hash=e3b0c442]
-== Options
-
-[summary="The topic producer has a single operation, publish",summary-hash=bc0fd6bc]
-== Topic producer – to(“hazelcast-topic:foo”)
-
-The topic producer provides only one operation (publish).
-
-[summary="publish with the CamelHazelcastOperationType header set to publish, in Java, XML and YAML",summary-hash=e7648fb6]
-=== Example for *publish*:
+Every instance that has the second route gets the message, also the one that sends it:
 
 [tabs]
 ====
@@ -35,22 +27,31 @@ Java::
 +
 [source,java]
 ----
-from("direct:add")
-    .setHeader("CamelHazelcastOperationType", constant("publish"))
-    .to("hazelcast-topic:bar");
+from("direct:news")
+    .to("hazelcast-topic:news");
+
+from("hazelcast-topic:news")
+    .setBody(simple("${body.messageObject}"))
+    .log("News: ${body}");
 ----
 
 XML::
 +
 [source,xml]
 ----
-<route>
-  <from uri="direct:add"/>
-  <setHeader name="CamelHazelcastOperationType">
-    <constant>publish</constant>
-  </setHeader>
-  <to uri="hazelcast-topic:bar"/>
-</route>
+<routes>
+  <route>
+    <from uri="direct:news"/>
+    <to uri="hazelcast-topic:news"/>
+  </route>
+  <route>
+    <from uri="hazelcast-topic:news"/>
+    <setBody>
+      <simple>${body.messageObject}</simple>
+    </setBody>
+    <log message="News: ${body}"/>
+  </route>
+</routes>
 ----
 
 YAML::
@@ -59,30 +60,46 @@ YAML::
 ----
 - route:
     from:
-      uri: direct:add
+      uri: direct:news
       steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: publish
         - to:
-            uri: hazelcast-topic:bar
+            uri: hazelcast-topic:news
+
+- route:
+    from:
+      uri: hazelcast-topic:news
+      steps:
+        - setBody:
+            expression:
+              simple:
+                expression: "${body.messageObject}"
+        - log:
+            message: "News: ${body}"
 ----
 ====
 
-[summary="Many consumers per topic, CamelHazelcastListenerAction received; reliable=true ringbuffer, lost messages logged at WARN; Java, XML, YAML",summary-hash=cc71f3df]
-== Topic consumer – from(“hazelcast-topic:foo”)
+Start one Hazelcast for all your routes, in `application.properties`:
 
-The topic consumer provides only one operation (received). This
-component is supposed to support multiple consumption as it's expected
-when it comes to topics, so you are free to have as many consumers as you
-need on the same hazelcast topic.
+[source,properties]
+----
+camel.beans.hazelcast = #class:com.hazelcast.core.Hazelcast#newHazelcastInstance
+camel.component.hazelcast-topic.hazelcast-instance = #bean:hazelcast
+----
 
-With `reliable=true`, the consumer listens on a Hazelcast reliable topic, which keeps its messages in a ringbuffer of
-limited capacity (and time to live). A consumer that falls behind by more than that loses the messages that were
-overwritten or expired: it logs a WARN with their number and goes on with the oldest message still in the
-ringbuffer.
+With the Camel CLI, add `--dep=camel:hazelcast`, as the properties use a class of Hazelcast. Without these two lines, each endpoint starts a Hazelcast of its own. To use a Hazelcast server, see xref:hazelcast-summary.adoc#_connect_to_a_server[Connect to a server].
+
+The body of the second route is a `Message` of Hazelcast. What you sent is in its `messageObject`.
+
+The only operation is `publish`, and it is the default. So you need not set it.
+
+To give each message to only one instance, use xref:hazelcast-seda-component.adoc[Hazelcast SEDA].
+
+[summary="reliable=true keeps the messages in a ringbuffer; a slow consumer continues with the oldest one and logs a WARN",summary-hash=b0f0752c]
+== When Consumers Are Slow
+
+A normal topic does not store the messages. When a consumer is much too slow, Hazelcast drops messages.
+
+With `reliable=true` on the producers and on the consumers, the messages are in a xref:hazelcast-ringbuffer-component.adoc[ringbuffer], which has a copy on another instance:
 
 [tabs]
 ====
@@ -90,30 +107,27 @@ Java::
 +
 [source,java]
 ----
-from("hazelcast-topic:foo")
-    .choice()
-        .when(header("CamelHazelcastListenerAction").isEqualTo("received"))
-            .log("...message received")
-        .otherwise()
-            .log("...this should never have happened");
+from("direct:alarm")
+    .to("hazelcast-topic:alarms?reliable=true");
+
+from("hazelcast-topic:alarms?reliable=true")
+    .log("Alarm: ${body.messageObject}");
 ----
 
 XML::
 +
 [source,xml]
 ----
-<route>
-  <from uri="hazelcast-topic:foo"/>
-  <choice>
-    <when>
-      <simple>${header.CamelHazelcastListenerAction} == 'received'</simple>
-      <log message="...message received"/>
-    </when>
-    <otherwise>
-      <log message="...this should never have happened"/>
-    </otherwise>
-  </choice>
-</route>
+<routes>
+  <route>
+    <from uri="direct:alarm"/>
+    <to uri="hazelcast-topic:alarms?reliable=true"/>
+  </route>
+  <route>
+    <from uri="hazelcast-topic:alarms?reliable=true"/>
+    <log message="Alarm: ${body.messageObject}"/>
+  </route>
+</routes>
 ----
 
 YAML::
@@ -122,22 +136,36 @@ YAML::
 ----
 - route:
     from:
-      uri: hazelcast-topic:foo
+      uri: direct:alarm
       steps:
-        - choice:
-            when:
-              - expression:
-                  simple:
-                    expression: "${header.CamelHazelcastListenerAction} == 'received'"
-                steps:
-                  - log:
-                      message: "...message received"
-            otherwise:
-              steps:
-                - log:
-                    message: "...this should never have happened"
+        - to:
+            uri: hazelcast-topic:alarms
+            parameters:
+              reliable: true
+
+- route:
+    from:
+      uri: hazelcast-topic:alarms
+      parameters:
+        reliable: true
+      steps:
+        - log:
+            message: "Alarm: ${body.messageObject}"
 ----
 ====
+
+The ringbuffer has room for 10,000 messages, if you do not change it. A consumer that is further behind loses the oldest ones. Camel then writes a WARN with their number, and goes on with the oldest message that is left.
+
+A consumer gets only what is sent after its start, also with `reliable=true`.
+
+[summary="hazelcast-topic:name with options; the tables of component and endpoint options and headers",summary-hash=d9c56d7d]
+== URI format
+
+----
+hazelcast-topic:name[?options]
+----
+
+include::partial$component-options-links.adoc[]
 
 // component options: START
 include::partial$component-configure-options.adoc[]

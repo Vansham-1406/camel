@@ -12,70 +12,170 @@
 :group: Hazelcast
 :infra: hazelcast
 
-The http://www.hazelcast.com/[Hazelcast] Set component is one of Camel Hazelcast Components which allows you to access a Hazelcast distributed set.
+Keep items without doubles in a https://docs.hazelcast.com/hazelcast/latest/data-structures/set[Hazelcast set], which all instances of your application share.
 
 include::partial$component-facts.adoc[]
 
-include::partial$component-options-links.adoc[]
+[summary="add to hazelcast-set:users and getAll",summary-hash=bcb05511]
+== Example
 
-[summary="Operations add, removeValue, clear, addAll, removeAll, retainAll, getAll from CamelHazelcastOperationType or defaultOperation; YAML example",summary-hash=22d31072]
-== set cache producer
+The first route adds a user. When the user is there already, nothing changes. The second route gives all of them:
 
-The set producer provides seven operations:
+[tabs]
+====
+Java::
++
+[source,java]
+----
+from("direct:seen")
+    .to("hazelcast-set:users?defaultOperation=add");
 
-* add
-* removeValue
-* clear
-* addAll
-* removeAll
-* retainAll
-* getAll
+from("direct:users")
+    .to("hazelcast-set:users?defaultOperation=getAll")
+    .log("${body.size} users: ${body}");
+----
 
-The operation comes from the `CamelHazelcastOperationType` header, or from the `defaultOperation` option when the
-header is not set. `add` and `removeValue` take the item from the message body, and `addAll`, `removeAll` and
-`retainAll` take a collection. `getAll` sets a copy of the items of the set as the message body:
+XML::
++
+[source,xml]
+----
+<routes>
+  <route>
+    <from uri="direct:seen"/>
+    <to uri="hazelcast-set:users?defaultOperation=add"/>
+  </route>
+  <route>
+    <from uri="direct:users"/>
+    <to uri="hazelcast-set:users?defaultOperation=getAll"/>
+    <log message="${body.size} users: ${body}"/>
+  </route>
+</routes>
+----
 
+YAML::
++
 [source,yaml]
 ----
 - route:
     from:
-      uri: direct:addTag
+      uri: direct:seen
       steps:
         - to:
-            uri: hazelcast-set:tags
+            uri: hazelcast-set:users
             parameters:
               defaultOperation: add
+
 - route:
     from:
-      uri: direct:allTags
+      uri: direct:users
       steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: getAll
         - to:
-            uri: hazelcast-set:tags
+            uri: hazelcast-set:users
+            parameters:
+              defaultOperation: getAll
         - log:
-            message: "Number of tags: ${body.size()}"
+            message: "${body.size} users: ${body}"
+----
+====
+
+Start one Hazelcast for all your routes, in `application.properties`:
+
+[source,properties]
+----
+camel.beans.hazelcast = #class:com.hazelcast.core.Hazelcast#newHazelcastInstance
+camel.component.hazelcast-set.hazelcast-instance = #bean:hazelcast
 ----
 
-[summary="Event on item added or removed: ItemEvent body with the item, CamelHazelcastListenerAction added or removed; YAML example",summary-hash=b6c5f4e7]
-== set cache consumer
+With the Camel CLI, add `--dep=camel:hazelcast`, as the properties use a class of Hazelcast. Without these two lines, each endpoint starts a Hazelcast of its own. To use a Hazelcast server, see xref:hazelcast-summary.adoc#_connect_to_a_server[Connect to a server].
 
-The consumer receives an event when an item is added to or removed from the set.
-The message body is the Hazelcast `ItemEvent`, so the item is `${body.item}`, and the `CamelHazelcastListenerAction`
-header is `added` or `removed`:
+The items have no order. The whole set is on one instance, and a copy of it on another one. So it must fit into the memory of one instance.
 
+To drop messages that were there already, use the xref:eips:idempotentConsumer-eip.adoc[Idempotent Consumer] with the xref:hazelcast-summary.adoc#_idempotent_repository[repository for Hazelcast].
+
+[summary="The operations of defaultOperation or the CamelHazelcastOperationType header: add, addAll, getAll, removeValue, removeAll, retainAll, clear",summary-hash=7aa60cab]
+== [[_set_cache_producer]]Operations
+
+Set the operation with `defaultOperation` on the endpoint. The header `CamelHazelcastOperationType` is stronger than the option. Without both, the message fails.
+
+[cols="2,3,4",options="header"]
+|===
+| Operation | What you give | What happens
+
+| `add`
+| Body
+| Adds the body, when it is not there
+
+| `addAll`
+| A collection as the body
+| Adds all its items
+
+| `getAll`
+| 
+| The body is a copy of the whole set
+
+| `removeValue`
+| Body
+| Removes this item
+
+| `removeAll`
+| A collection as the body
+| Removes all these items
+
+| `retainAll`
+| A collection as the body
+| Removes all items that are not in the collection
+
+| `clear`
+| 
+| Removes all items
+|===
+
+[summary="from hazelcast-set: CamelHazelcastListenerAction added or removed; the body is an ItemEvent, its getItem the item",summary-hash=17b06180]
+== [[_set_cache_consumer]]Receive Changes
+
+[tabs]
+====
+Java::
++
+[source,java]
+----
+from("hazelcast-set:users")
+    .log("${header.CamelHazelcastListenerAction}: ${body.item}");
+----
+
+XML::
++
+[source,xml]
+----
+<route>
+  <from uri="hazelcast-set:users"/>
+  <log message="${header.CamelHazelcastListenerAction}: ${body.item}"/>
+</route>
+----
+
+YAML::
++
 [source,yaml]
 ----
 - route:
     from:
-      uri: hazelcast-set:tags
+      uri: hazelcast-set:users
       steps:
         - log:
             message: "${header.CamelHazelcastListenerAction}: ${body.item}"
 ----
+====
+
+`CamelHazelcastListenerAction` is `added` or `removed`. The body is an `ItemEvent` of Hazelcast, so the item is `+${body.item}+`. Each instance with this route gets each change.
+
+[summary="hazelcast-set:name with options; the tables of component and endpoint options and headers",summary-hash=b3a5e0f7]
+== URI format
+
+----
+hazelcast-set:name[?options]
+----
+
+include::partial$component-options-links.adoc[]
 
 // component options: START
 include::partial$component-configure-options.adoc[]

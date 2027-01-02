@@ -12,33 +12,14 @@
 :group: Hazelcast
 :infra: hazelcast
 
-The http://www.hazelcast.com/[Hazelcast] Multimap component is one of Camel Hazelcast Components which allows you to access Hazelcast distributed multimap.
+Keep several values under one key, such as all orders of a customer, in a https://docs.hazelcast.com/hazelcast/latest/data-structures/multimap[Hazelcast multimap]. All instances of your application share it.
 
 include::partial$component-facts.adoc[]
 
-include::partial$component-options-links.adoc[]
+[summary="put adds an order to a customer, get gives all of them as a collection, key in CamelHazelcastObjectId",summary-hash=de8863c0]
+== Example
 
-[summary="The tables of component options, endpoint options and message headers",summary-hash=e3b0c442]
-== Options
-
-[summary="Multimap stores many values per key; producer operations put, get, removevalue, delete, containsKey, containsValue, clear, valueCount",summary-hash=97d3ba6c]
-== multimap cache producer - to("hazelcast-multimap:foo")
-
-A multimap is a cache where you can store n values to one key.
-
-The  multimap producer provides eight operations:
-
-* put
-* get
-* removevalue
-* delete
-* containsKey
-* containsValue
-* clear
-* valueCount
-
-[summary="put with the CamelHazelcastOperationType header set to put, in Java, XML and YAML",summary-hash=2679fa0b]
-=== Example for *put*:
+The first route adds an order to the ones of the customer. The second one gives all of them:
 
 [tabs]
 ====
@@ -46,23 +27,37 @@ Java::
 +
 [source,java]
 ----
-from("direct:put")
-    .setHeader("CamelHazelcastOperationType", constant("put"))
-    .to("hazelcast-multimap:bar");
+from("direct:add-order")
+    .setHeader("CamelHazelcastObjectId", simple("${header.customer}"))
+    .to("hazelcast-multimap:orders?defaultOperation=put");
+
+from("direct:find-orders")
+    .setHeader("CamelHazelcastObjectId", simple("${header.customer}"))
+    .to("hazelcast-multimap:orders?defaultOperation=get")
+    .log("${header.customer} has ${body.size} orders: ${body}");
 ----
 
 XML::
 +
 [source,xml]
 ----
-<route>
-    <from uri="direct:put"/>
-    <log message="put.."/>
-    <setHeader name="CamelHazelcastOperationType">
-        <constant>put</constant>
+<routes>
+  <route>
+    <from uri="direct:add-order"/>
+    <setHeader name="CamelHazelcastObjectId">
+      <simple>${header.customer}</simple>
     </setHeader>
-    <to uri="hazelcast-multimap:foo"/>
-</route>
+    <to uri="hazelcast-multimap:orders?defaultOperation=put"/>
+  </route>
+  <route>
+    <from uri="direct:find-orders"/>
+    <setHeader name="CamelHazelcastObjectId">
+      <simple>${header.customer}</simple>
+    </setHeader>
+    <to uri="hazelcast-multimap:orders?defaultOperation=get"/>
+    <log message="${header.customer} has ${body.size} orders: ${body}"/>
+  </route>
+</routes>
 ----
 
 YAML::
@@ -71,71 +66,94 @@ YAML::
 ----
 - route:
     from:
-      uri: direct:put
+      uri: direct:add-order
       steps:
         - setHeader:
-            name: CamelHazelcastOperationType
+            name: CamelHazelcastObjectId
             expression:
-              constant:
-                expression: put
+              simple:
+                expression: "${header.customer}"
         - to:
-            uri: hazelcast-multimap:foo
-----
-====
+            uri: hazelcast-multimap:orders
+            parameters:
+              defaultOperation: put
 
-[summary="removevalue operation in Java, XML and YAML; the value to remove from the key goes in the message body",summary-hash=b3443ea1]
-=== Example for *removevalue*:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:removevalue")
-    .setHeader("CamelHazelcastOperationType", constant("removeValue"))
-    .to("hazelcast-multimap:bar");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-    <from uri="direct:removevalue"/>
-    <log message="removevalue..."/>
-    <setHeader name="CamelHazelcastOperationType">
-        <constant>removevalue</constant>
-    </setHeader>
-    <to uri="hazelcast-multimap:foo"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
 - route:
     from:
-      uri: direct:removevalue
+      uri: direct:find-orders
       steps:
         - setHeader:
-            name: CamelHazelcastOperationType
+            name: CamelHazelcastObjectId
             expression:
-              constant:
-                expression: removevalue
+              simple:
+                expression: "${header.customer}"
         - to:
-            uri: hazelcast-multimap:foo
+            uri: hazelcast-multimap:orders
+            parameters:
+              defaultOperation: get
+        - log:
+            message: "${header.customer} has ${body.size} orders: ${body}"
 ----
 ====
 
-To remove a value you have to provide the value you want to remove
-inside the message body. If you have a multimap object
-`\{`key: "4711" values: { "my-foo", "my-bar"`}}` you have to put `my-foo`
-inside the message body to remove the `my-foo` value.
+Start one Hazelcast for all your routes, in `application.properties`:
 
-[summary="get operation sending the values of a key on to seda:out, in Java, XML and YAML",summary-hash=86be3a6f]
-=== Example for *get*:
+[source,properties]
+----
+camel.beans.hazelcast = #class:com.hazelcast.core.Hazelcast#newHazelcastInstance
+camel.component.hazelcast-multimap.hazelcast-instance = #bean:hazelcast
+----
+
+With the Camel CLI, add `--dep=camel:hazelcast`, as the properties use a class of Hazelcast. Without these two lines, each endpoint starts a Hazelcast of its own. To use a Hazelcast server, see xref:hazelcast-summary.adoc#_connect_to_a_server[Connect to a server].
+
+By default, the values of a key are a set: the same value is there only once, and they have no order. With `<value-collection-type>LIST</value-collection-type>` in the xref:hazelcast-summary.adoc#_settings_of_hazelcast[settings of Hazelcast], they are a list.
+
+[summary="The operations of defaultOperation or the CamelHazelcastOperationType header: put, get, valueCount, removeValue, delete, containsKey, containsValue, clear",summary-hash=c6caf1c2]
+== [[_options]][[_multimap_cache_producer_tohazelcast_multimapfoo]][[_example_for_put]][[_example_for_removevalue]][[_example_for_get]][[_example_for_delete]]Operations
+
+Set the operation with `defaultOperation` on the endpoint. The header `CamelHazelcastOperationType` is stronger than the option. Without both, the message fails.
+
+[cols="2,3,4",options="header"]
+|===
+| Operation | What you give | What happens
+
+| `put`
+| Key, body
+| Adds the body to the values of the key
+
+| `get`
+| Key
+| The body is a collection of the values. It is empty when the key is not there
+
+| `valueCount`
+| Key
+| The body is the number of values
+
+| `removeValue`
+| Key, body
+| Removes this one value
+
+| `delete`
+| Key
+| Removes the key and all its values
+
+| `containsKey`
+| Key
+| The body is `true` or `false`
+
+| `containsValue`
+| Body
+| The same, for a value of any key
+
+| `clear`
+| 
+| Removes everything
+|===
+
+The producer removes the header `CamelHazelcastObjectId` after each call.
+
+[summary="from hazelcast-multimap: CamelHazelcastListenerAction added or removed",summary-hash=5577b6e5]
+== [[_multimap_cache_consumer_fromhazelcast_multimapfoo]]Receive Changes
 
 [tabs]
 ====
@@ -143,10 +161,9 @@ Java::
 +
 [source,java]
 ----
-from("direct:get")
-    .setHeader("CamelHazelcastOperationType", constant("get"))
-    .to("hazelcast-multimap:bar")
-    .to("seda:out");
+from("hazelcast-multimap:orders")
+    .log("${header.CamelHazelcastObjectId}"
+        + " ${header.CamelHazelcastListenerAction}: ${body}");
 ----
 
 XML::
@@ -154,13 +171,8 @@ XML::
 [source,xml]
 ----
 <route>
-    <from uri="direct:get"/>
-    <log message="get.."/>
-    <setHeader name="CamelHazelcastOperationType">
-        <constant>get</constant>
-    </setHeader>
-    <to uri="hazelcast-multimap:foo"/>
-    <to uri="seda:out"/>
+  <from uri="hazelcast-multimap:orders"/>
+  <log message="${header.CamelHazelcastObjectId} ${header.CamelHazelcastListenerAction}: ${body}"/>
 </route>
 ----
 
@@ -170,160 +182,23 @@ YAML::
 ----
 - route:
     from:
-      uri: direct:get
-      steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: get
-        - to:
-            uri: hazelcast-multimap:foo
-        - to:
-            uri: seda:out
-----
-====
-
-[summary="delete operation in Java, XML and YAML; calling the routes from a test with CamelHazelcastObjectId as the key",summary-hash=93571ad6]
-=== Example for *delete*:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:delete")
-    .setHeader("CamelHazelcastOperationType", constant("delete"))
-    .to("hazelcast-multimap:bar");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-    <from uri="direct:delete"/>
-    <log message="delete.."/>
-    <setHeader name="CamelHazelcastOperationType">
-        <constant>delete</constant>
-    </setHeader>
-    <to uri="hazelcast-multimap:foo"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:delete
-      steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: delete
-        - to:
-            uri: hazelcast-multimap:foo
-----
-====
-
-You can call them in your test class with:
-
-._Java-only: uses ProducerTemplate API and Java constants_
-[source,java]
-----
-template.sendBodyAndHeader("direct:[put|get|removevalue|delete]", "my-foo", "CamelHazelcastObjectId", "4711");
-----
-
-[summary="Same listeners as the map consumer without update and eviction; choice on CamelHazelcastListenerAction added or removed; Java, XML, YAML",summary-hash=d1bb14b8]
-== multimap cache consumer - from("hazelcast-multimap:foo")
-
-For the multimap cache this component provides the same listeners /
-variables as for the map cache consumer (except the update and eviction
-listener). The only difference is the *multimap* prefix inside the URI.
-Here is a sample:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("hazelcast-multimap:bar")
-    .log("object...")
-    .choice()
-        .when(header("CamelHazelcastListenerAction").isEqualTo("added"))
-            .log("...added")
-            .to("mock:added")
-        .when(header("CamelHazelcastListenerAction").isEqualTo("removed"))
-            .log("...removed")
-            .to("mock:removed")
-        .otherwise()
-            .log("fail!");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="hazelcast-multimap:bar"/>
-  <log message="object..."/>
-  <choice>
-    <when>
-      <simple>${header.CamelHazelcastListenerAction} == 'added'</simple>
-      <log message="...added"/>
-      <to uri="mock:added"/>
-    </when>
-    <when>
-      <simple>${header.CamelHazelcastListenerAction} == 'removed'</simple>
-      <log message="...removed"/>
-      <to uri="mock:removed"/>
-    </when>
-    <otherwise>
-      <log message="fail!"/>
-    </otherwise>
-  </choice>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: hazelcast-multimap:bar
+      uri: hazelcast-multimap:orders
       steps:
         - log:
-            message: "object..."
-        - choice:
-            when:
-              - expression:
-                  simple:
-                    expression: "${header.CamelHazelcastListenerAction} == 'added'"
-                steps:
-                  - log:
-                      message: "...added"
-                  - to:
-                      uri: mock:added
-              - expression:
-                  simple:
-                    expression: "${header.CamelHazelcastListenerAction} == 'removed'"
-                steps:
-                  - log:
-                      message: "...removed"
-                  - to:
-                      uri: mock:removed
-            otherwise:
-              steps:
-                - log:
-                    message: "fail!"
+            message: "${header.CamelHazelcastObjectId} ${header.CamelHazelcastListenerAction}: ${body}"
 ----
 ====
+
+`CamelHazelcastListenerAction` is `added` or `removed`. When a value was removed, the body is empty. Each instance with this route gets each change.
+
+[summary="hazelcast-multimap:name with options; the tables of component and endpoint options and headers",summary-hash=78092076]
+== URI format
+
+----
+hazelcast-multimap:name[?options]
+----
+
+include::partial$component-options-links.adoc[]
 
 // component options: START
 include::partial$component-configure-options.adoc[]

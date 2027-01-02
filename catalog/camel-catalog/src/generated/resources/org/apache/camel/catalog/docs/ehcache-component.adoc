@@ -9,220 +9,339 @@
 :component-header: Both producer and consumer are supported
 :category: cache,clustering
 
-The Ehcache component enables you to perform caching operations using
-Ehcache 3 as the Cache Implementation.
+Keep values in the memory of your application with https://www.ehcache.org/[Ehcache], and on the disk when they are many. A route can also receive the changes of the cache.
 
-The Cache consumer is an event based consumer and can be used to listen
-and respond to specific cache activities. 
-
-TIP: Is this the right one? See xref:manual::choosing.adoc#_remembering_something[Which one should I use] for caches.
+TIP: To keep the result of some steps of a route, the xref:eips:cache-eip.adoc[Cache EIP] is simpler. For other caches, see xref:manual::choosing.adoc#_remembering_something[Which one should I use].
 
 include::partial$component-facts.adoc[]
 
-[summary="The ehcache://cacheName form; the tables of component options, endpoint options and headers",summary-hash=4fb64c0d]
-== URI format
+[summary="GET an order; when CamelEhcacheActionHasResult is false, call the service and PUT it",summary-hash=d6037ac1]
+== [[_examples]][[_using_the_cache_in_a_route]]Example
 
+The route looks for the order in the cache. When it is not there, the route asks the service, and stores the answer:
+
+[tabs]
+====
+Java::
++
+[source,java]
 ----
-ehcache://cacheName[?options]
+from("platform-http:/orders/{id}")
+    .setHeader("CamelEhcacheKey", simple("${header.id}"))
+    .to("ehcache:orders?action=GET")
+    .choice()
+        .when(simple("${header.CamelEhcacheActionHasResult} == false"))
+            .to("direct:ask-service")
+            .to("ehcache:orders?action=PUT")
+    .end();
+
+from("direct:ask-service")
+    .log("Asking for ${header.id}")
+    .setBody(simple("Order ${header.id} of ${date:now:HH:mm:ss}"));
 ----
 
-include::partial$component-options-links.adoc[]
+XML::
++
+[source,xml]
+----
+<routes>
+  <route>
+    <from uri="platform-http:/orders/{id}"/>
+    <setHeader name="CamelEhcacheKey">
+      <simple>${header.id}</simple>
+    </setHeader>
+    <to uri="ehcache:orders?action=GET"/>
+    <choice>
+      <when>
+        <simple>${header.CamelEhcacheActionHasResult} == false</simple>
+        <to uri="direct:ask-service"/>
+        <to uri="ehcache:orders?action=PUT"/>
+      </when>
+    </choice>
+  </route>
+  <route>
+    <from uri="direct:ask-service"/>
+    <log message="Asking for ${header.id}"/>
+    <setBody>
+      <simple>Order ${header.id} of ${date:now:HH:mm:ss}</simple>
+    </setBody>
+  </route>
+</routes>
+----
 
-[summary="Cache PUT and GET in routes, consumer events, and Ehcache based idempotent and aggregation repositories",summary-hash=e3b0c442]
-== Examples
-
-[summary="CamelEhcacheAction PUT and GET, CamelEhcacheKey, CamelEhcacheActionHasResult; shared CacheManager, keyType, valueType; configurationUri, eventTypes",summary-hash=d67a37a9]
-=== Using the cache in a route
-
-The producer runs the action of the `CamelEhcacheAction` header (or of the `action` option) with the key of the
-`CamelEhcacheKey` header. A PUT stores the message body. A GET sets the value as the message body, and the header
-`CamelEhcacheActionHasResult` tells whether the key was found:
-
+YAML::
++
 [source,yaml]
 ----
 - route:
     from:
-      uri: direct:save-order
+      uri: platform-http:/orders/{id}
       steps:
-        - setHeader:
-            name: CamelEhcacheAction
-            expression:
-              constant:
-                expression: PUT
         - setHeader:
             name: CamelEhcacheKey
             expression:
               simple:
-                expression: "${header.orderId}"
+                expression: "${header.id}"
         - to:
             uri: ehcache:orders
-- route:
-    from:
-      uri: direct:find-order
-      steps:
-        - setHeader:
-            name: CamelEhcacheAction
-            expression:
-              constant:
-                expression: GET
-        - setHeader:
-            name: CamelEhcacheKey
-            expression:
-              simple:
-                expression: "${header.orderId}"
-        - to:
-            uri: ehcache:orders
+            parameters:
+              action: GET
         - choice:
             when:
               - expression:
                   simple:
-                    expression: "${header.CamelEhcacheActionHasResult}"
+                    expression: "${header.CamelEhcacheActionHasResult} == false"
                 steps:
-                  - log:
-                      message: "Order ${header.orderId} from the cache: ${body}"
-            otherwise:
-              steps:
-                - log:
-                    message: "Order ${header.orderId} is not in the cache"
-----
+                  - to:
+                      uri: direct:ask-service
+                  - to:
+                      uri: ehcache:orders
+                      parameters:
+                        action: PUT
 
-NOTE: Endpoints without a `cacheManager`, `cacheManagerConfiguration` or `configurationUri` share one
-`CacheManager` per component. `ehcache:orders?action=PUT` and `ehcache:orders?action=GET` use the same
-cache, and all endpoints for the same cache name must use the same `keyType` and `valueType`.
-A cache created on demand has no size limit; use a cache configuration or `configurationUri` to bound it
-or to set an expiry.
-
-The consumer receives cache events for caches created on demand in the shared manager. In this example, both
-endpoints use the same `ehcache.xml` for a custom capacity or expiry:
-
-[source,yaml]
-----
 - route:
     from:
-      uri: direct:save-order
-      steps:
-        - setHeader:
-            name: CamelEhcacheKey
-            expression:
-              simple:
-                expression: "${header.orderId}"
-        - to:
-            uri: ehcache:orders
-            parameters:
-              configurationUri: classpath:ehcache.xml
-              action: PUT
-- route:
-    from:
-      uri: ehcache:orders
-      parameters:
-        configurationUri: classpath:ehcache.xml
-        eventTypes: CREATED
+      uri: direct:ask-service
       steps:
         - log:
-            message: "New order ${header.CamelEhcacheKey}: ${body}"
+            message: "Asking for ${header.id}"
+        - setBody:
+            expression:
+              simple:
+                expression: "Order ${header.id} of ${date:now:HH:mm:ss}"
 ----
+====
 
-The `ehcache.xml` file configures the cache:
+The second route stands for the slow service. How many orders are kept, and how long, is in a file of Ehcache:
 
+.ehcache.xml
 [source,xml]
 ----
 <config xmlns="http://www.ehcache.org/v3">
   <cache alias="orders">
+    <expiry>
+      <ttl unit="minutes">10</ttl>
+    </expiry>
     <heap unit="entries">1000</heap>
   </cache>
 </config>
 ----
 
-[summary="EhcacheIdempotentRepository built from a CacheManager and an ehcache.xml, used by idempotentConsumer; Java only",summary-hash=b95f063e]
-=== Ehcache based idempotent repository example:
+Tell the component about the file in `application.properties`:
 
-._Java-only: programmatic CacheManager and idempotent repository configuration_
+[source,properties]
+----
+camel.component.ehcache.configuration-uri = file:ehcache.xml
+----
+
+[source,bash]
+----
+curl http://localhost:8080/orders/4711
+curl http://localhost:8080/orders/4711
+----
+
+CAUTION: Without the file, the cache has no limit, and nothing goes away. This is good for a test only.
+
+* In your application, put the file into `src/main/resources`, and use `classpath:ehcache.xml`
+* All endpoints with the same file share the caches. The `alias` in the file is the name in the URI
+* A name that is not in the file gives a new cache without a limit. To fail instead, set `createCacheIfNotExist=false`
+
+[summary="PUT, PUT_IF_ABSENT, GET, REMOVE, REPLACE, PUT_ALL, GET_ALL, REMOVE_ALL, CLEAR",summary-hash=7f42ffea]
+== Actions
+
+Set the action with `action`. The header `CamelEhcacheAction` is stronger than the option.
+
+[cols="2,3,4",options="header"]
+|===
+| Action | What you give | What happens
+
+| `GET`
+| Key
+| The body is the value. When the key is not there, the body stays as it is
+
+| `PUT`
+| Key, body
+| Stores the body
+
+| `PUT_IF_ABSENT`
+| Key, body
+| Stores the body only when the key is new
+
+| `REPLACE`
+| Key, body
+| Stores the body only when the key is there. With the header `CamelEhcacheOldValue`, only when it still has this value
+
+| `REMOVE`
+| Key
+| Removes the entry. With the header `CamelEhcacheOldValue`, only when it still has this value
+
+| `GET_ALL`
+| A `Set` in the header `CamelEhcacheKeys`
+| The body is a `Map` with all these keys. The value is `null` for a key that is not there
+
+| `PUT_ALL`
+| A `Map` as the body
+| Stores all its entries
+
+| `REMOVE_ALL`
+| A `Set` in the header `CamelEhcacheKeys`
+| Removes these entries
+
+| `CLEAR`
+| 
+| Removes all entries
+|===
+
+* The key is the header `CamelEhcacheKey`, or the option `key`
+* After `GET`, the header `CamelEhcacheActionHasResult` tells whether the key was there
+* `CamelEhcacheActionSucceeded` is `false` when `PUT_IF_ABSENT`, `REPLACE` or a `REMOVE` with an old value did nothing
+
+[summary="from ehcache with eventTypes CREATED,UPDATED,REMOVED,EXPIRED,EVICTED; key, event type and old value are headers",summary-hash=3621b73e]
+== Receive Changes
+
+A route can start with the cache. It gets a message for each change:
+
+[tabs]
+====
+Java::
++
 [source,java]
 ----
-CacheManager manager = CacheManagerBuilder.newCacheManager(new XmlConfiguration("ehcache.xml"));
-EhcacheIdempotentRepository repo = new EhcacheIdempotentRepository(manager, "idempotent-cache");
+from("ehcache:orders?eventTypes=CREATED,EXPIRED")
+    .log("${header.CamelEhcacheKey} ${header.CamelEhcacheEventType}: ${body}");
+----
+
+XML::
++
+[source,xml]
+----
+<route>
+  <from uri="ehcache:orders?eventTypes=CREATED,EXPIRED"/>
+  <log message="${header.CamelEhcacheKey} ${header.CamelEhcacheEventType}: ${body}"/>
+</route>
+----
+
+YAML::
++
+[source,yaml]
+----
+- route:
+    from:
+      uri: ehcache:orders
+      parameters:
+        eventTypes: CREATED,EXPIRED
+      steps:
+        - log:
+            message: "${header.CamelEhcacheKey} ${header.CamelEhcacheEventType}: ${body}"
+----
+====
+
+* The types are `CREATED`, `UPDATED`, `REMOVED`, `EXPIRED` and `EVICTED`, when there was no more room. Without `eventTypes`, you get all
+* The body is the new value, and the header `CamelEhcacheOldValue` the one before
+* An entry that has expired is found only when somebody asks for it. So `EXPIRED` can come late
+* `CLEAR` gives no messages
+
+[summary="offheap and disk tiers with key-type and value-type in ehcache.xml, and a persistence directory",summary-hash=c375ebcb]
+== On the Disk
+
+When the values are too many for the memory, Ehcache can put the rest on the disk. They are still there after a restart, when the application stopped in a normal way:
+
+[source,xml]
+----
+<config xmlns="http://www.ehcache.org/v3">
+  <persistence directory="data/cache"/>
+  <cache alias="orders">
+    <key-type>java.lang.String</key-type>
+    <value-type>java.lang.String</value-type>
+    <resources>
+      <heap unit="entries">1000</heap>
+      <disk unit="MB" persistent="true">500</disk>
+    </resources>
+  </cache>
+</config>
+----
+
+For the disk, Ehcache must know the types. Camel then changes the key and the body to them.
+
+[discrete]
+== The exact rules
+
+The rest of the page is for looking up.
+
+[summary="cacheManager, cacheManagerConfiguration, configurationUri, or one shared manager; keyType and valueType must be the same",summary-hash=4b38ca73]
+== Who Makes the Cache
+
+The first of these that is set wins. Endpoints with the same one share its caches:
+
+[cols="2,4",options="header"]
+|===
+| Option | What it does
+
+| `cacheManager`
+| A `CacheManager` of your own. Start and close it yourself
+
+| `cacheManagerConfiguration`
+| A `Configuration` of Ehcache. Camel makes the manager from it
+
+| `configurationUri`
+| The XML file, as in the example.
+
+| None of them
+| One manager without settings for the whole component
+|===
+
+All endpoints of a cache must have the same `keyType` and `valueType`, if you set them. You need not, when the types are in the file.
+
+[summary="EhcacheIdempotentRepository with a CacheManager and a cache of String to Boolean",summary-hash=0276eee8]
+== [[_ehcache_based_idempotent_repository_example]]Idempotent Repository
+
+`EhcacheIdempotentRepository` remembers which messages were there, for the xref:eips:idempotentConsumer-eip.adoc[Idempotent Consumer]:
+
+._Java-only: the repository gets a CacheManager_
+[source,java]
+----
+CacheManager manager = CacheManagerBuilder.newCacheManager(
+        new XmlConfiguration(getClass().getResource("/ehcache.xml")));
+manager.init();
 
 from("direct:in")
-    .idempotentConsumer(header("messageId"), repo)
-    .to("mock:out");
+    .idempotentConsumer(header("messageId"),
+            new EhcacheIdempotentRepository(manager, "seen"))
+        .log("New: ${body}")
+    .end();
 ----
 
- 
+The cache `seen` in the file has the key type `java.lang.String` and the value type `java.lang.Boolean`.
 
-[summary="A test class using EhcacheAggregationRepository with setCacheManager and setCacheName in an aggregate route; Java only",summary-hash=ccc2d167]
-=== Ehcache based aggregation repository example:
+[summary="EhcacheAggregationRepository with a cache of String to DefaultExchangeHolder",summary-hash=2920e0d7]
+== [[_ehcache_based_aggregation_repository_example]]Aggregation Repository
 
-._Java-only: full test class with aggregation repository configuration_
+`EhcacheAggregationRepository` keeps the groups of the xref:eips:aggregate-eip.adoc[Aggregate EIP]:
+
+._Java-only: the repository gets a CacheManager and the name of the cache_
 [source,java]
 ----
-public class EhcacheAggregationRepositoryRoutesTest extends CamelTestSupport {
-    private static final String ENDPOINT_MOCK = "mock:result";
-    private static final String ENDPOINT_DIRECT = "direct:one";
-    private static final int[] VALUES = generateRandomArrayOfInt(10, 0, 30);
-    private static final int SUM = IntStream.of(VALUES).reduce(0, (a, b) -> a + b);
-    private static final String CORRELATOR = "CORRELATOR";
+EhcacheAggregationRepository repository = new EhcacheAggregationRepository();
+repository.setCacheManager(manager);
+repository.setCacheName("groups");
 
-    @EndpointInject(ENDPOINT_MOCK)
-    private MockEndpoint mock;
-
-    @Produce(uri = ENDPOINT_DIRECT)
-    private ProducerTemplate producer;
-
-    @Test
-    public void checkAggregationFromOneRoute() throws Exception {
-        mock.expectedMessageCount(VALUES.length);
-        mock.expectedBodiesReceived(SUM);
-
-        IntStream.of(VALUES).forEach(
-            i -> producer.sendBodyAndHeader(i, CORRELATOR, CORRELATOR)
-        );
-
-        mock.assertIsSatisfied();
-    }
-
-    private Exchange aggregate(Exchange oldExchange, Exchange newExchange) {
-        if (oldExchange == null) {
-            return newExchange;
-        } else {
-            Integer n = newExchange.getIn().getBody(Integer.class);
-            Integer o = oldExchange.getIn().getBody(Integer.class);
-            Integer v = (o == null ? 0 : o) + (n == null ? 0 : n);
-
-            oldExchange.getIn().setBody(v, Integer.class);
-
-            return oldExchange;
-        }
-    }
-
-    @Override
-    protected RoutesBuilder createRouteBuilder() throws Exception {
-        return new RouteBuilder() {
-            @Override
-            public void configure() throws Exception {
-                from(ENDPOINT_DIRECT)
-                    .routeId("AggregatingRouteOne")
-                    .aggregate(header(CORRELATOR))
-                    .aggregationRepository(createAggregateRepository())
-                    .aggregationStrategy(EhcacheAggregationRepositoryRoutesTest.this::aggregate)
-                    .completionSize(VALUES.length)
-                        .to("log:org.apache.camel.component.ehcache.processor.aggregate.level=INFO&showAll=true&mulltiline=true")
-                        .to(ENDPOINT_MOCK);
-            }
-        };
-    }
-
-    protected EhcacheAggregationRepository createAggregateRepository() throws Exception {
-        CacheManager cacheManager = CacheManagerBuilder.newCacheManager(new XmlConfiguration("ehcache.xml"));
-        cacheManager.init();
-
-        EhcacheAggregationRepository repository = new EhcacheAggregationRepository();
-        repository.setCacheManager(cacheManager);
-        repository.setCacheName("aggregate");
-
-        return repository;
-    }
-}
+from("direct:items")
+    .aggregate(header("orderId"), new GroupedBodyAggregationStrategy())
+        .aggregationRepository(repository)
+        .completionSize(3)
+        .log("Complete: ${body}");
 ----
+
+The cache `groups` has the key type `java.lang.String` and the value type `org.apache.camel.support.DefaultExchangeHolder`. Groups that are only in the memory are lost at a restart. To keep them, put the cache on the disk.
+
+[summary="ehcache:cacheName with options; the tables of component and endpoint options and headers",summary-hash=53b1ea1a]
+== URI format
+
+----
+ehcache:cacheName[?options]
+----
+
+include::partial$component-options-links.adoc[]
 
 // component options: START
 include::partial$component-configure-options.adoc[]

@@ -7,18 +7,47 @@
 
 *Since Camel {since}*
 
-The *hazelcast-* component allows you to work with the
-http://www.hazelcast.com[Hazelcast] distributed data grid / cache.
-Hazelcast is an in-memory data grid, entirely written in Java (single
-jar). It offers a great palette of different data stores like map,
-multimap (same key, n values), queue, list and atomic number. The main reason
-to use Hazelcast is its simple cluster support. If you have enabled
-multicast on your network, you can run a cluster with a hundred nodes with
-no extra configuration. Hazelcast can simply configure to add
-additional features like n copies between nodes (default is 1), cache
-persistence, network configuration (if needed), near cache, eviction,
-and so on. For more information, consult the Hazelcast documentation on
-http://www.hazelcast.com/docs.jsp[http://www.hazelcast.com/docs.jsp].
+https://hazelcast.com/[Hazelcast] keeps data in the memory of several instances of your application at the same time. They share maps, queues, topics and counters, without a server. You can also run Hazelcast as a server of its own.
+
+[summary="The hazelcast- components by use: map, queue, seda, topic, ringbuffer, set, list, pncounter",summary-hash=ffbfa833]
+== Which One to Use
+
+[cols="3,2",options="header"]
+|===
+| You want to | Component
+
+| Store and find values by a key
+| xref:hazelcast-map-component.adoc[hazelcast-map]
+
+| The same, but with several values for one key
+| xref:hazelcast-multimap-component.adoc[hazelcast-multimap]
+
+| The same, for few values that are read all the time
+| xref:hazelcast-replicatedmap-component.adoc[hazelcast-replicatedmap]
+
+| Share the work between the instances
+| xref:hazelcast-seda-component.adoc[hazelcast-seda]
+
+| Put items into a queue, and look at it
+| xref:hazelcast-queue-component.adoc[hazelcast-queue]
+
+| Tell something to all instances
+| xref:hazelcast-topic-component.adoc[hazelcast-topic]
+
+| Keep only the last items
+| xref:hazelcast-ringbuffer-component.adoc[hazelcast-ringbuffer]
+
+| Keep items in order, or without doubles
+| xref:hazelcast-list-component.adoc[hazelcast-list], xref:hazelcast-set-component.adoc[hazelcast-set]
+
+| Count together
+| xref:hazelcast-pncounter-component.adoc[hazelcast-pncounter]
+
+| Know when an instance comes or goes
+| xref:hazelcast-instance-component.adoc[hazelcast-instance]
+|===
+
+For a cache in one application only, xref:caffeine-cache-component.adoc[Caffeine] is simpler and faster.
 
 [summary="Index of the hazelcast- components with a description of each",summary-hash=eb1d40f9]
 == {doctitle} components
@@ -27,152 +56,150 @@ See the following for usage of each component:
 
 indexDescriptionList::[attributes='group={doctitle}',descriptionformat=description]
 
-[summary="The camel-hazelcast Maven dependency to add to the pom",summary-hash=e6ef0d2e]
-== Installation
-
-Maven users will need to add the following dependency to their `pom.xml`
-for this component:
+[summary="The camel-hazelcast dependency",summary-hash=162c9f1e]
+== [[_installation]]Dependency
 
 [source,xml]
-------------------------------------------------------------
+----
 <dependency>
-    <groupId>org.apache.camel</groupId>
-    <artifactId>camel-hazelcast</artifactId>
-    <version>x.x.x</version>
-    <!-- use the same version as your Camel core version -->
+  <groupId>org.apache.camel</groupId>
+  <artifactId>camel-hazelcast</artifactId>
+  <version>x.x.x</version> <!-- the version of Camel -->
 </dependency>
-------------------------------------------------------------
-
-
-[summary="Ways to give the Hazelcast instance: by name, by bean reference, on the component, or as a client of an existing cluster",summary-hash=e3b0c442]
-== Using hazelcast reference
-
-[summary="XML example: a Config named HZ.INSTANCE and hazelcast-map endpoints with hazelcastInstanceName, put and get via CamelHazelcastOperationType",summary-hash=661742b2]
-=== By its name
-
-._XML-only: bean configuration with Hazelcast instance by name_
-[source,xml]
-----
-<camel>
-  <bean name="config" type="com.hazelcast.config.Config">
-    <constructors>
-      <constructor index="0" value="HZ.INSTANCE"/>
-    </constructors>
-  </bean>
-
-  <bean name="hazelcastInstance" type="com.hazelcast.core.Hazelcast" factoryMethod="newHazelcastInstance" destroyMethod="shutdown">
-    <constructors>
-      <constructor index="0" value="#bean:config"/>
-    </constructors>
-  </bean>
-
-  <route>
-    <from uri="direct:put"/>
-    <setHeader name="CamelHazelcastOperationType">
-      <constant>put</constant>
-    </setHeader>
-    <to uri="hazelcast-map:testmap?hazelcastInstanceName=HZ.INSTANCE"/>
-  </route>
-
-  <route>
-    <from uri="direct:get"/>
-    <setHeader name="CamelHazelcastOperationType">
-      <constant>get</constant>
-    </setHeader>
-    <to uri="hazelcast-map:testmap?hazelcastInstanceName=HZ.INSTANCE"/>
-    <to uri="seda:out"/>
-  </route>
-</camel>
 ----
 
-[summary="XML example: a HazelcastInstance bean referenced with hazelcastInstance=#hazelcastInstance on hazelcast-map put and get routes",summary-hash=1fb4c5ab]
-=== By instance
+For Spring Boot, use `camel-hazelcast-starter` of the group `org.apache.camel.springboot`.
 
-._XML-only: bean configuration with Hazelcast instance by reference_
-[source,xml]
+[summary="One member for all endpoints: a HazelcastInstance bean and the hazelcast-instance option of each component, in application.properties",summary-hash=53bd1a1e]
+== [[_using_hazelcast_reference]][[_by_instance]][[_configuring_hazelcastinstance_on_component]]Hazelcast in Your Application
+
+Start one Hazelcast in `application.properties`, and give it to each component that you use:
+
+[source,properties]
 ----
-<camel>
-  <bean name="hazelcastInstance" type="com.hazelcast.core.Hazelcast" factoryMethod="newHazelcastInstance" destroyMethod="shutdown"/>
-
-  <route>
-    <from uri="direct:put"/>
-    <setHeader name="CamelHazelcastOperationType">
-      <constant>put</constant>
-    </setHeader>
-    <to uri="hazelcast-map:testmap?hazelcastInstance=#hazelcastInstance"/>
-  </route>
-
-  <route>
-    <from uri="direct:get"/>
-    <setHeader name="CamelHazelcastOperationType">
-      <constant>get</constant>
-    </setHeader>
-    <to uri="hazelcast-map:testmap?hazelcastInstance=#hazelcastInstance"/>
-    <to uri="seda:out"/>
-  </route>
-</camel>
+camel.beans.hazelcast = #class:com.hazelcast.core.Hazelcast#newHazelcastInstance
+camel.component.hazelcast-map.hazelcast-instance = #bean:hazelcast
+camel.component.hazelcast-topic.hazelcast-instance = #bean:hazelcast
 ----
 
-[summary="Set hazelcastInstance on the component (HazelcastMapComponent) so all its endpoints share it; XML with Config and NetworkConfig port",summary-hash=8ce4f0c9]
-=== Configuring HazelcastInstance on component
+With the Camel CLI, add `--dep=camel:hazelcast`.
 
-You can also configure the hazelcast instance on the component which will then be used by all hazelcast endpoints.
-In the example below, we set it up for the hazelcast map component:
+CAUTION: Without this, *each endpoint starts a Hazelcast of its own*. A route with five endpoints then has five, which costs memory and makes the start slow. A `HazelcastInstance` bean alone does not help: the components do not look for it.
 
-[source,xml]
-------------------------------------------------------------------------------
-<camel>
-  <bean name="config" type="com.hazelcast.config.Config">
-    <constructors>
-      <constructor index="0" value="HZ.INSTANCE"/>
-    </constructors>
-    <properties>
-      <property key="networkConfig.port" value="1234"/>
-    </properties>
-  </bean>
+The instances of your application find each other by multicast in most networks, and in Kubernetes by its API. All with the same name of the cluster, which is `dev` if you do not change it, become one cluster. So give your application a name of its own, as the next section shows.
 
-  <bean name="myHazelcastInstance" type="com.hazelcast.core.Hazelcast" factoryMethod="newHazelcastInstance" destroyMethod="shutdown">
-    <constructors>
-      <constructor index="0" value="#bean:config"/>
-    </constructors>
-  </bean>
+NOTE: Who can reach the port of Hazelcast, 5701 and higher, can read and change the data. Do not open it to other networks.
 
-  <bean name="hazelcast-map" type="org.apache.camel.component.hazelcast.map.HazelcastMapComponent">
-    <properties>
-      <property key="hazelcastInstance" value="#bean:myHazelcastInstance"/>
-    </properties>
-  </bean>
-</camel>
-------------------------------------------------------------------------------
+[summary="A hazelcast.xml or hazelcast.yaml on the classpath sets cluster name, join, time-to-live-seconds and max-size",summary-hash=5fd15991]
+== Settings of Hazelcast
 
-[summary="No instance option starts an embedded member; use hazelcastInstance=#myClient, or hazelcastMode=client with ClientConfig or hazelcastConfigUri",summary-hash=4c20ee9b]
-=== Connecting to an existing cluster as a client
+Hazelcast reads the file `hazelcast.yaml` or `hazelcast.xml` from the classpath or the current folder by itself. It is the place for the settings of each map and queue:
 
-When an endpoint sets none of `hazelcastInstance`, `hazelcastInstanceName`, `hazelcastConfig` and
-`hazelcastConfigUri`, and the component has no `hazelcastInstance`, Camel starts a Hazelcast member in the JVM for
-that endpoint. A `HazelcastInstance` bean in the registry is not used by itself: refer to it with an option.
+.hazelcast.yaml
+[source,text]
+----
+hazelcast:
+  cluster-name: shop
+  network:
+    join:
+      auto-detection:
+        enabled: false
+      tcp-ip:
+        enabled: true
+        member-list:
+          - 10.0.0.1
+          - 10.0.0.2
+  map:
+    prices:
+      time-to-live-seconds: 600
+  queue:
+    orders:
+      max-size: 1000
+----
 
-To connect to an existing cluster as a client, do one of the following:
+Here, the instances find each other by a list of addresses, a price goes away after 10 minutes, and the queue has room for 1,000 orders. https://docs.hazelcast.com/hazelcast/latest/configuration/understanding-configuration[All settings of Hazelcast].
 
-* Create a Hazelcast client, and give it with `hazelcastInstance=#myClient` on the endpoint, or as the
-`hazelcastInstance` option of the component. Camel does not shut down an instance that you give.
-* Set the component option `hazelcastMode` to `client`, and give a `ClientConfig` with `hazelcastConfig=#myClientConfig`,
-or a client XML file with `hazelcastConfigUri`. Without them, Camel creates the client from the `hazelcast-client.xml`
-that Hazelcast finds itself, or else with the Hazelcast defaults.
+[summary="hazelcast-mode=client connects to localhost:5701; a ClientConfig bean with cluster name and addresses gives one client for all endpoints",summary-hash=e9dd1c13]
+== [[_connecting_to_an_existing_cluster_as_a_client]]Connect to a Server
 
-._Java-only: a Hazelcast client as the instance of an endpoint_
+Hazelcast can also run on its own, and your application is then a client of it. For a first test:
+
+[source,bash]
+----
+docker run -p 127.0.0.1:5701:5701 hazelcast/hazelcast:5.7.0
+----
+
+Hazelcast reads the address and the name of the cluster from the file `hazelcast-client.yaml`, in the classpath or the current folder:
+
+.hazelcast-client.yaml
+[source,text]
+----
+hazelcast-client:
+  cluster-name: dev
+  network:
+    cluster-members:
+      - localhost:5701
+----
+
+In `application.properties`, make one client, and share it between all components:
+
+[source,properties]
+----
+camel.beans.hazelcast = #class:com.hazelcast.client.HazelcastClient#newHazelcastClient
+camel.component.hazelcast-map.hazelcast-instance = #bean:hazelcast
+----
+
+When the server is not there, the start of your application waits for it without an end. To fail after 20 seconds, add this to the file:
+
+[source,text]
+----
+  connection-strategy:
+    connection-retry:
+      cluster-connect-timeout-millis: 20000
+----
+
+NOTE: Do not make a `ClientConfig` or `Config` bean in `application.properties` for this. Camel makes all beans first, and sets their properties after that. So Hazelcast starts before it knows the address, and uses `localhost:5701`. In Java, this is no problem. Use the bean with `hazelcastInstance=#hazelcast` on each endpoint:
+
+._Java-only: a client as a bean, for endpoints with hazelcastInstance=#hazelcast_
 [source,java]
 ----
-ClientConfig clientConfig = new ClientConfig();
-clientConfig.setClusterName("dev");
-clientConfig.getNetworkConfig().addAddress("10.0.0.1:5701");
-HazelcastInstance client = HazelcastClient.newHazelcastClient(clientConfig);
-context.getRegistry().bind("myClient", client);
-
-from("direct:put")
-    .setHeader(HazelcastConstants.OPERATION, constant(HazelcastOperation.PUT))
-    .to("hazelcast-map:orders?hazelcastInstance=#myClient");
+@BindToRegistry("hazelcast")
+public HazelcastInstance hazelcast() {
+    ClientConfig config = new ClientConfig();
+    config.setClusterName("dev");
+    config.getNetworkConfig().addAddress("10.0.0.1:5701");
+    return HazelcastClient.newHazelcastClient(config);
+}
 ----
+
+There is a shorter way for a test: `camel.component.hazelcast-map.hazelcast-mode = client`. Each endpoint then opens a client of its own, with the same file.
+
+[summary="Which wins: hazelcastInstance, hazelcastInstanceName, hazelcastConfig, hazelcastConfigUri on the endpoint, then the component",summary-hash=367edb76]
+== [[_by_its_name]]On One Endpoint Only
+
+These options of an endpoint are stronger than the one of the component. The first one in the list wins:
+
+[cols="2,4",options="header"]
+|===
+| Option | What it does
+
+| `hazelcastInstance=#name`
+| Uses this bean. Camel does not stop it
+
+| `hazelcastInstanceName`
+| Uses the Hazelcast with this name that runs in the same Java process. When there is none, the route does not start
+
+| `hazelcastConfig=#name`
+| Starts one for this endpoint, from a `Config` bean, or from a `ClientConfig` bean with the mode `client`
+
+| `hazelcastConfigUri`
+| The same, from an XML file
+|===
+
+[discrete]
+== The exact rules
+
+The rest of the page is for looking up.
 
 [summary="Default JavaSerializationFilterConfig when Camel creates the instance (java., javax., org.apache.camel.; not java.net.); own config; jdk.serialFilter",summary-hash=d525a785]
 == Java serialization filter
@@ -299,5 +326,3 @@ member has just made.
 supply your own `HazelcastInstance`, disable Hazelcast's JVM shutdown hook (`hazelcast.shutdownhook.enabled=false`) or
 shut down the instance only after the `CamelContext` stops. If the instance becomes inactive while the policy is still
 running, the leadership loop logs a warning once and exits instead of retrying in a loop.
-
-

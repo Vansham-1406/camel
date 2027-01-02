@@ -12,18 +12,14 @@
 :group: Hazelcast
 :infra: hazelcast
 
-The http://www.hazelcast.com/[Hazelcast] SEDA component is one of Camel Hazelcast Components which allows you to access Hazelcast BlockingQueue.
-SEDA component differs from the rest components provided. It implements a work-queue in order to support asynchronous SEDA architectures, similar to the core "SEDA" component.
+Share work between the instances of your application with a Hazelcast queue: each message goes to one instance only. It is like xref:seda-component.adoc[SEDA], but for a cluster.
 
 include::partial$component-facts.adoc[]
 
-include::partial$component-options-links.adoc[]
+[summary="hazelcast-seda:orders with transacted=true: one of the instances does the message",summary-hash=b68e1da9]
+== [[_seda_producer_tohazelcast_sedafoo]][[_seda_consumer_fromhazelcast_sedafoo]]Example
 
-[summary="The producer has no operations, it only sends to the Hazelcast queue; route in Java, XML and YAML",summary-hash=20cf1d2c]
-== SEDA producer – to(“hazelcast-seda:foo”)
-
-The SEDA producer provides no operations. You only send data to the
-specified queue.
+One route accepts orders, and answers at once. The other one does the work. When you start the application several times, the instances share the work:
 
 [tabs]
 ====
@@ -31,18 +27,33 @@ Java::
 +
 [source,java]
 ----
-from("direct:foo")
-    .to("hazelcast-seda:foo");
+from("platform-http:/orders?httpMethodRestrict=POST")
+    .convertBodyTo(String.class)
+    .to("hazelcast-seda:orders")
+    .setBody(constant("accepted"));
+
+from("hazelcast-seda:orders?transacted=true")
+    .log("Order: ${body}");
 ----
 
 XML::
 +
 [source,xml]
 ----
-<route>
-  <from uri="direct:start"/>
-  <to uri="hazelcast-seda:foo"/>
-</route>
+<routes>
+  <route>
+    <from uri="platform-http:/orders?httpMethodRestrict=POST"/>
+    <convertBodyTo type="java.lang.String"/>
+    <to uri="hazelcast-seda:orders"/>
+    <setBody>
+      <constant>accepted</constant>
+    </setBody>
+  </route>
+  <route>
+    <from uri="hazelcast-seda:orders?transacted=true"/>
+    <log message="Order: ${body}"/>
+  </route>
+</routes>
 ----
 
 YAML::
@@ -51,18 +62,63 @@ YAML::
 ----
 - route:
     from:
-      uri: direct:foo
+      uri: platform-http:/orders
+      parameters:
+        httpMethodRestrict: POST
       steps:
+        - convertBodyTo:
+            type: java.lang.String
         - to:
-            uri: hazelcast-seda:foo
+            uri: hazelcast-seda:orders
+        - setBody:
+            expression:
+              constant:
+                expression: accepted
+
+- route:
+    from:
+      uri: hazelcast-seda:orders
+      parameters:
+        transacted: true
+      steps:
+        - log:
+            message: "Order: ${body}"
 ----
 ====
 
-[summary="The consumer has no operations, it only takes from the Hazelcast queue; route in Java, XML and YAML",summary-hash=22868094]
-== SEDA consumer – from(“hazelcast-seda:foo”)
+Start one Hazelcast for all your routes, in `application.properties`:
 
-The SEDA consumer provides no operations. You only retrieve data from
-the specified queue.
+[source,properties]
+----
+camel.beans.hazelcast = #class:com.hazelcast.core.Hazelcast#newHazelcastInstance
+camel.component.hazelcast-seda.hazelcast-instance = #bean:hazelcast
+----
+
+With the Camel CLI, add `--dep=camel:hazelcast`, as the properties use a class of Hazelcast. Without these two lines, each endpoint starts a Hazelcast of its own. To use a Hazelcast server, see xref:hazelcast-summary.adoc#_connect_to_a_server[Connect to a server].
+
+[source,bash]
+----
+curl -H 'Content-Type: text/plain' -d 'a lamp' http://localhost:8080/orders
+----
+
+[summary="transacted=true rolls a failed message back to the queue, and takes it again after onErrorDelay",summary-hash=6b0e5037]
+== Do Not Lose Messages
+
+With `transacted=true`, the message leaves the queue only when the route is done with it. When the route fails, or the instance stops hard, the message is back in the queue. Without it, such a message is lost.
+
+A message that fails again and again is tried without end, with a pause of `onErrorDelay` (one second) in between. To stop this, handle the error, such as with a xref:eips:dead-letter-channel.adoc[Dead Letter Channel] or with `onException` and `handled`. The message then counts as done.
+
+The queue is in the memory of the instances. By default, a second instance has a copy of it. When all instances stop at the same time, the messages are gone.
+
+[summary="concurrentConsumers for threads in each instance; pollTimeout up to 1000 ms",summary-hash=ef34f45b]
+== Work in Parallel
+
+Each instance does one message at a time. With `concurrentConsumers=5`, it does five.
+
+[summary="transferExchange=true on producer and consumer also sends headers and exchange properties",summary-hash=9324ab05]
+== [[_transferring_the_whole_exchange]]Headers
+
+Only the body goes through the queue. To send the headers and the exchange properties too, set `transferExchange=true` on both endpoints:
 
 [tabs]
 ====
@@ -70,18 +126,31 @@ Java::
 +
 [source,java]
 ----
-from("hazelcast-seda:foo")
-    .to("mock:result");
+from("direct:parcel")
+    .setHeader("country", constant("DK"))
+    .to("hazelcast-seda:parcels?transferExchange=true");
+
+from("hazelcast-seda:parcels?transferExchange=true")
+    .log("To ${header.country}: ${body}");
 ----
 
 XML::
 +
 [source,xml]
 ----
-<route>
-  <from uri="hazelcast-seda:foo"/>
-  <to uri="mock:result"/>
-</route>
+<routes>
+  <route>
+    <from uri="direct:parcel"/>
+    <setHeader name="country">
+      <constant>DK</constant>
+    </setHeader>
+    <to uri="hazelcast-seda:parcels?transferExchange=true"/>
+  </route>
+  <route>
+    <from uri="hazelcast-seda:parcels?transferExchange=true"/>
+    <log message="To ${header.country}: ${body}"/>
+  </route>
+</routes>
 ----
 
 YAML::
@@ -90,40 +159,41 @@ YAML::
 ----
 - route:
     from:
-      uri: hazelcast-seda:foo
+      uri: direct:parcel
       steps:
+        - setHeader:
+            name: country
+            expression:
+              constant:
+                expression: DK
         - to:
-            uri: mock:result
-----
-====
-
-[summary="transferExchange=true on producer and consumer keeps headers and exchange properties of simple types; by default only the body; YAML",summary-hash=7424219c]
-== Transferring the whole exchange
-
-By default only the message body goes on the queue. With `transferExchange=true` the producer puts the whole exchange
-on the queue: the body, and the headers and exchange properties whose values are text, numbers, booleans or dates. A
-consumer with `transferExchange=true` restores them. A consumer without the option takes only the body of such an
-exchange: set `transferExchange=true` on both endpoints to keep the headers and exchange properties.
-
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:foo
-      steps:
-        - to:
-            uri: hazelcast-seda:foo
+            uri: hazelcast-seda:parcels
             parameters:
               transferExchange: true
+
 - route:
     from:
-      uri: hazelcast-seda:foo
+      uri: hazelcast-seda:parcels
       parameters:
         transferExchange: true
       steps:
-        - to:
-            uri: mock:result
+        - log:
+            message: "To ${header.country}: ${body}"
 ----
+====
+
+Only values that are text, numbers, booleans or dates are sent. When the option is missing on the consumer, it gets only the body.
+
+The route that sends never gets an answer from the route that receives. For this, use a message broker, such as with xref:jms-component.adoc[JMS].
+
+[summary="hazelcast-seda:name with options; the tables of component and endpoint options and headers",summary-hash=334f189c]
+== URI format
+
+----
+hazelcast-seda:name[?options]
+----
+
+include::partial$component-options-links.adoc[]
 
 // component options: START
 include::partial$component-configure-options.adoc[]

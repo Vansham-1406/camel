@@ -12,267 +12,117 @@
 :group: Hazelcast
 :infra: hazelcast
 
-The http://www.hazelcast.com/[Hazelcast] PN Counter component is one of Camel Hazelcast Components which allows you to access a Hazelcast PN Counter (CRDT counter).
-A PN Counter is a Conflict-free Replicated Data Type (CRDT) that provides a distributed counter with eventual consistency guarantees.    
-
-It replaces most of the hazelcast-atomicvalue component, which Camel no longer has: get, increment, decrement, getAndAdd and destroy, but not the compare method.
+Count something together with the other instances of your application, such as visits, with a https://docs.hazelcast.com/hazelcast/latest/data-structures/pn-counter[Hazelcast PN counter].
 
 include::partial$component-facts.adoc[]
 
+[summary="increment hazelcast-pncounter:visits for each HTTP request; the body is the new number",summary-hash=938650fd]
+== Example
+
+Each call adds one, and gives the new number:
+
+[tabs]
+====
+Java::
++
+[source,java]
+----
+from("platform-http:/visit")
+    .to("hazelcast-pncounter:visits?defaultOperation=increment")
+    .setBody(simple("You are visitor ${body}"));
+----
+
+XML::
++
+[source,xml]
+----
+<route>
+  <from uri="platform-http:/visit"/>
+  <to uri="hazelcast-pncounter:visits?defaultOperation=increment"/>
+  <setBody>
+    <simple>You are visitor ${body}</simple>
+  </setBody>
+</route>
+----
+
+YAML::
++
+[source,yaml]
+----
+- route:
+    from:
+      uri: platform-http:/visit
+      steps:
+        - to:
+            uri: hazelcast-pncounter:visits
+            parameters:
+              defaultOperation: increment
+        - setBody:
+            expression:
+              simple:
+                expression: "You are visitor ${body}"
+----
+====
+
+Start one Hazelcast for all your routes, in `application.properties`:
+
+[source,properties]
+----
+camel.beans.hazelcast = #class:com.hazelcast.core.Hazelcast#newHazelcastInstance
+camel.component.hazelcast-pncounter.hazelcast-instance = #bean:hazelcast
+----
+
+With the Camel CLI, add `--dep=camel:hazelcast`, as the properties use a class of Hazelcast. Without these two lines, each endpoint starts a Hazelcast of its own. To use a Hazelcast server, see xref:hazelcast-summary.adoc#_connect_to_a_server[Connect to a server].
+
+[source,bash]
+----
+curl http://localhost:8080/visit
+----
+
+It counts very fast, also when one instance cannot reach the others for some time. Each one counts for itself, and they add it up later. So another instance can see a slightly old number, and two can get the same one.
+
+CAUTION: Do not use it to make numbers that must be unique, such as invoice numbers. Use a sequence of a database for this.
+
+[summary="The operations of defaultOperation or the CamelHazelcastOperationType header: increment, decrement, getAndAdd, get, destroy",summary-hash=5b39e5b2]
+== [[_pn_counter_producer_tohazelcast_pncounterfoo]][[_example_for_increment]][[_example_for_decrement]][[_example_for_get]][[_example_for_getandadd]][[_example_for_destroy]]Operations
+
+Set the operation with `defaultOperation` on the endpoint. The header `CamelHazelcastOperationType` is stronger than the option. Without both, the message fails.
+
+[cols="2,3,4",options="header"]
+|===
+| Operation | What you give | What happens
+
+| `increment`
+| 
+| Adds 1. The body is the new number
+
+| `decrement`
+| 
+| Takes 1 away. The body is the new number
+
+| `getAndAdd`
+| A number as the body, which can be negative
+| Adds it. The body is the number *before* this
+
+| `get`
+| 
+| The body is the number
+
+| `destroy`
+| 
+| Removes the counter on all instances. Use it only when you are done with the counter, as the next operation fails
+|===
+
+The number is a `Long`.
+
+[summary="hazelcast-pncounter:name with options; the tables of component and endpoint options and headers",summary-hash=0ee6e456]
+== URI format
+
+----
+hazelcast-pncounter:name[?options]
+----
+
 include::partial$component-options-links.adoc[]
-
-[summary="Producer operations get, increment, decrement, getAndAdd and destroy; a CRDT with eventual consistency, no compareAndSet or set",summary-hash=cbe68653]
-== PN Counter producer - to("hazelcast-pncounter:foo")
-
-The operations for this producer are:
-
-* get
-* increment (+1)
-* decrement (-1)
-* getAndAdd
-* destroy
-
-NOTE: PNCounter is a CRDT (Conflict-free Replicated Data Type) that provides eventual consistency. Operations are local and fast but do not support strong consistency operations like `compareAndSet` or `set`.
-
-[summary="increment with the CamelHazelcastOperationType header in Java, XML and YAML; the body holds the value after the increment",summary-hash=e40fa415]
-=== Example for *increment*:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:increment")
-    .setHeader("CamelHazelcastOperationType", constant("increment"))
-    .to("hazelcast-pncounter:foo");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-    <from uri="direct:increment"/>
-    <setHeader name="CamelHazelcastOperationType">
-        <constant>increment</constant>
-    </setHeader>
-    <to uri="hazelcast-pncounter:foo"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:increment
-      steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: increment
-        - to:
-            uri: hazelcast-pncounter:foo
-----
-====
-
-The actual value (after increment) will be provided inside the message body.
-
-[summary="decrement with the CamelHazelcastOperationType header in Java, XML and YAML; the body holds the value after the decrement",summary-hash=b2ab9bb8]
-=== Example for *decrement*:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:decrement")
-    .setHeader("CamelHazelcastOperationType", constant("decrement"))
-    .to("hazelcast-pncounter:foo");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-    <from uri="direct:decrement"/>
-    <setHeader name="CamelHazelcastOperationType">
-        <constant>decrement</constant>
-    </setHeader>
-    <to uri="hazelcast-pncounter:foo"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:decrement
-      steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: decrement
-        - to:
-            uri: hazelcast-pncounter:foo
-----
-====
-
-The actual value (after decrement) will be provided inside the message body.
-
-[summary="get with the CamelHazelcastOperationType header in Java, XML and YAML; read the counter as a Long with template.requestBody",summary-hash=59b07862]
-=== Example for *get*:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:get")
-    .setHeader("CamelHazelcastOperationType", constant("get"))
-    .to("hazelcast-pncounter:foo");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-    <from uri="direct:get"/>
-    <setHeader name="CamelHazelcastOperationType">
-        <constant>get</constant>
-    </setHeader>
-    <to uri="hazelcast-pncounter:foo"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:get
-      steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: get
-        - to:
-            uri: hazelcast-pncounter:foo
-----
-====
-
-You can get the counter value with
-`long body = template.requestBody("direct:get", null, Long.class);`.
-
-[summary="getAndAdd in Java, XML and YAML; the delta is the numeric body, the previous value is returned; fails without a numeric body",summary-hash=9d48849a]
-=== Example for *getAndAdd*:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:getAndAdd")
-    .setHeader("CamelHazelcastOperationType", constant("getAndAdd"))
-    .to("hazelcast-pncounter:foo");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-    <from uri="direct:getAndAdd"/>
-    <setHeader name="CamelHazelcastOperationType">
-        <constant>getAndAdd</constant>
-    </setHeader>
-    <to uri="hazelcast-pncounter:foo"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:getAndAdd
-      steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: getAndAdd
-        - to:
-            uri: hazelcast-pncounter:foo
-----
-====
-
-Provide the delta value in the message body (e.g., 5 to add 5 to the counter):
-`long previousValue = template.requestBody("direct:getAndAdd", 5L, Long.class);`
-
-The previous value (before the add) will be returned in the message body. Without a numeric body the producer fails.
-
-[summary="destroy with the CamelHazelcastOperationType header in Java, XML and YAML; destroys the PN Counter instance",summary-hash=6afb4e26]
-=== Example for *destroy*:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:destroy")
-    .setHeader("CamelHazelcastOperationType", constant("destroy"))
-    .to("hazelcast-pncounter:foo");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-    <from uri="direct:destroy"/>
-    <setHeader name="CamelHazelcastOperationType">
-        <constant>destroy</constant>
-    </setHeader>
-    <to uri="hazelcast-pncounter:foo"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:destroy
-      steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: destroy
-        - to:
-            uri: hazelcast-pncounter:foo
-----
-====
-
-Destroys the PN Counter instance:
-`template.sendBody("direct:destroy", null);`
 
 // component options: START
 include::partial$component-configure-options.adoc[]

@@ -9,36 +9,16 @@
 :component-header: Both producer and consumer are supported
 :category: cache,clustering
 
-The JCache component enables you to perform caching operations using JSR107/JCache as cache implementation.
+Keep values in any cache that has the Java API for caches, JCache (JSR 107), such as Ehcache, Caffeine, Hazelcast and Infinispan.
 
-TIP: Is this the right one? See xref:manual::choosing.adoc#_remembering_something[Which one should I use] for caches.
+TIP: Take this component when you must be able to change the product. Otherwise, the component of the product can do more: xref:caffeine-cache-component.adoc[Caffeine], xref:ehcache-component.adoc[Ehcache], xref:hazelcast-map-component.adoc[Hazelcast], xref:infinispan-component.adoc[Infinispan]. To keep the result of some steps of a route, the xref:eips:cache-eip.adoc[Cache EIP] is simpler.
 
 include::partial$component-facts.adoc[]
 
-[summary="The jcache URI names the cache; the tables of options and headers",summary-hash=4577f654]
-== URI Format
+[summary="GET an order; when the body is null, call the service and PUT it; a JCache provider such as org.ehcache:ehcache must be added",summary-hash=c35b6f93]
+== [[_usage]]Example
 
-----
-jcache:cacheName[?options]
-----
-
-include::partial$component-options-links.adoc[]
-
-[summary="Producer cache operations, consuming cache events, and JCachePolicy route caching with its cache lookup, key and XML setup",summary-hash=e3b0c442]
-== Usage
-
-[summary="action option or CamelJCacheAction header: PUT, PUTALL, GET, GETALL, REMOVE, REPLACE, CLEAR, INVOKE; CamelJCacheKey; Java, XML, YAML",summary-hash=b3835dda]
-=== Producer operations
-
-The producer performs one cache operation per message: the `action` option sets the default, and the
-`CamelJCacheAction` header overrides it per message. The operations are `PUT`, `PUTALL`, `PUTIFABSENT`, `GET`,
-`GETALL`, `GETANDREMOVE`, `GETANDREPLACE`, `GETANDPUT`, `REPLACE`, `REMOVE`, `REMOVEALL`, `CLEAR` and `INVOKE`.
-The `CamelJCacheKey` header names the entry (`CamelJCacheKeys`, a set of keys, for the `ALL` operations), the
-message body is the value to store, and a `GET` puts the value found in the body.
-`PUTALL` takes no key header: the body is a `Map` of the keys and the values to store, and any other body fails
-with an `InvalidPayloadException`.
-
-Storing a value under a key:
+The route looks for the order in the cache. When it is not there, the route asks the service, and stores the answer:
 
 [tabs]
 ====
@@ -46,22 +26,47 @@ Java::
 +
 [source,java]
 ----
-from("direct:put")
-    .setHeader(JCacheConstants.KEY, constant("123"))
-    .to("jcache:orders?action=PUT");
+from("platform-http:/orders/{id}")
+    .setHeader("CamelJCacheKey", simple("${header.id}"))
+    .to("jcache:orders?action=GET")
+    .choice()
+        .when(simple("${body} == null"))
+            .to("direct:ask-service")
+            .to("jcache:orders?action=PUT")
+    .end();
+
+from("direct:ask-service")
+    .log("Asking for ${header.id}")
+    .setBody(simple("Order ${header.id} of ${date:now:HH:mm:ss}"));
 ----
 
 XML::
 +
 [source,xml]
 ----
-<route>
-    <from uri="direct:put"/>
+<routes>
+  <route>
+    <from uri="platform-http:/orders/{id}"/>
     <setHeader name="CamelJCacheKey">
-        <constant>123</constant>
+      <simple>${header.id}</simple>
     </setHeader>
-    <to uri="jcache:orders?action=PUT"/>
-</route>
+    <to uri="jcache:orders?action=GET"/>
+    <choice>
+      <when>
+        <simple>${body} == null</simple>
+        <to uri="direct:ask-service"/>
+        <to uri="jcache:orders?action=PUT"/>
+      </when>
+    </choice>
+  </route>
+  <route>
+    <from uri="direct:ask-service"/>
+    <log message="Asking for ${header.id}"/>
+    <setBody>
+      <simple>Order ${header.id} of ${date:now:HH:mm:ss}</simple>
+    </setBody>
+  </route>
+</routes>
 ----
 
 YAML::
@@ -70,84 +75,173 @@ YAML::
 ----
 - route:
     from:
-      uri: direct:put
+      uri: platform-http:/orders/{id}
       steps:
         - setHeader:
             name: CamelJCacheKey
             expression:
-              constant:
-                expression: "123"
+              simple:
+                expression: "${header.id}"
         - to:
             uri: jcache:orders
             parameters:
-              action: PUT
-----
-====
+              action: GET
+        - choice:
+            when:
+              - expression:
+                  simple:
+                    expression: "${body} == null"
+                steps:
+                  - to:
+                      uri: direct:ask-service
+                  - to:
+                      uri: jcache:orders
+                      parameters:
+                        action: PUT
 
-Reading a value back, the operation chosen by the header:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:get")
-    .setHeader(JCacheConstants.ACTION, constant("GET"))
-    .setHeader(JCacheConstants.KEY, constant("123"))
-    .to("jcache:orders")
-    .log("Order 123 is ${body}");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-    <from uri="direct:get"/>
-    <setHeader name="CamelJCacheAction">
-        <constant>GET</constant>
-    </setHeader>
-    <setHeader name="CamelJCacheKey">
-        <constant>123</constant>
-    </setHeader>
-    <to uri="jcache:orders"/>
-    <log message="Order 123 is ${body}"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
 - route:
     from:
-      uri: direct:get
+      uri: direct:ask-service
       steps:
-        - setHeader:
-            name: CamelJCacheAction
-            expression:
-              constant:
-                expression: GET
-        - setHeader:
-            name: CamelJCacheKey
-            expression:
-              constant:
-                expression: "123"
-        - to:
-            uri: jcache:orders
         - log:
-            message: "Order 123 is ${body}"
+            message: "Asking for ${header.id}"
+        - setBody:
+            expression:
+              simple:
+                expression: "Order ${header.id} of ${date:now:HH:mm:ss}"
 ----
 ====
 
-[summary="CamelJCacheEventType CREATED, UPDATED, REMOVED, EXPIRED; oldValueRequired and CamelJCacheOldValue; filteredEvents; Java, XML, YAML",summary-hash=4fe6d367]
-=== Consuming cache events
+The second route stands for the slow service.
 
-The consumer receives the events of the cache: the `CamelJCacheEventType` header is `CREATED`, `UPDATED`,
-`REMOVED` or `EXPIRED`, `CamelJCacheKey` is the key, the body is the value, and with `oldValueRequired=true`
-the `CamelJCacheOldValue` header is the previous value. The `filteredEvents` option names the events to leave
-out:
+The component has no cache itself. Add one, which is called a provider. With the Camel CLI:
+
+[source,bash]
+----
+camel run * --dep=camel:ehcache
+curl http://localhost:8080/orders/4711
+curl http://localhost:8080/orders/4711
+----
+
+[cols="2,3,2",options="header"]
+|===
+| Provider | Dependency | `cachingProvider`
+
+| Ehcache
+| `org.apache.camel:camel-ehcache`, or `org.ehcache:ehcache` with the classifier `jakarta`
+| `ehcache`
+
+| Caffeine
+| `com.github.ben-manes.caffeine:jcache`
+| `caffeine`
+
+| Hazelcast
+| `com.hazelcast:hazelcast`
+| `hazelcast`
+
+| Infinispan
+| `org.infinispan:infinispan-jcache`
+| `infinispan-embedded`
+|===
+
+When there is only one of them, you need not set `cachingProvider`.
+
+[summary="expiryPolicyFactory with CreatedExpiryPolicy.factoryOf(Duration), or configuration-uri with the file of the provider",summary-hash=6234843e]
+== How Much and How Long
+
+A new cache has no limit, and nothing goes away. JCache itself knows only a time, and no size. So the best way is a file of the provider. For Ehcache:
+
+.ehcache.xml
+[source,xml]
+----
+<config xmlns="http://www.ehcache.org/v3">
+  <cache alias="orders">
+    <expiry>
+      <ttl unit="minutes">10</ttl>
+    </expiry>
+    <heap unit="entries">1000</heap>
+  </cache>
+</config>
+----
+
+[source,properties]
+----
+camel.component.jcache.configuration-uri = file:ehcache.xml
+----
+
+When only the time matters, it can be done without a file, for every provider. Make this bean in Java, and use `expiryPolicyFactory=#tenMinutes` on all endpoints of the cache:
+
+._Java-only: the entries expire 10 minutes after they were made_
+[source,java]
+----
+@BindToRegistry("tenMinutes")
+public Factory<ExpiryPolicy> tenMinutes() {
+    return CreatedExpiryPolicy.factoryOf(Duration.TEN_MINUTES);
+}
+----
+
+[summary="GET, PUT, PUTIFABSENT, REPLACE, REMOVE, GETANDPUT, GETALL, PUTALL, REMOVEALL, CLEAR, INVOKE",summary-hash=db7b455d]
+== [[_producer_operations]]Actions
+
+Set the action with `action`. The header `CamelJCacheAction` is stronger than the option. Without both, the message fails.
+
+[cols="2,3,4",options="header"]
+|===
+| Action | What you give | What happens
+
+| `GET`
+| Key
+| The body is the value, or `null` when the key is not there
+
+| `PUT`
+| Key, body
+| Stores the body
+
+| `PUTIFABSENT`
+| Key, body
+| Stores the body only when the key is new
+
+| `REPLACE`
+| Key, body
+| Stores the body only when the key is there. With the header `CamelJCacheOldValue`, only when it still has this value
+
+| `REMOVE`
+| Key
+| Removes the entry. With the header `CamelJCacheOldValue`, only when it still has this value
+
+| `GETANDPUT`, `GETANDREPLACE`, `GETANDREMOVE`
+| Key, and a body to store
+| The same as the action without `GETAND`, and the body is the old value
+
+| `GETALL`
+| A `Set` of keys
+| The body is a `Map` of the entries that are there
+
+| `PUTALL`
+| A `Map` as the body
+| Stores all its entries. With another body, the message fails
+
+| `REMOVEALL`
+| A `Set` of keys, or nothing
+| Removes these entries. Without the header, all of them
+
+| `CLEAR`
+| 
+| Removes all entries, without an event
+
+| `INVOKE`
+| Key, and an `EntryProcessor` in the header `CamelJCacheEntryProcessor`
+| Runs your code on the entry, while nobody else can change it. The body is what it returns
+|===
+
+* The key is the header `CamelJCacheKey`. Several keys are in `CamelJCacheKeys`
+* After `PUTIFABSENT`, `REPLACE` and `REMOVE`, the header `CamelJCacheResult` tells whether the cache was changed
+* A key is found only with the same type. The number `4711` and the text `4711` are two keys
+
+[summary="from jcache: CamelJCacheEventType CREATED, UPDATED, REMOVED, EXPIRED; filteredEvents leaves types out; oldValueRequired",summary-hash=bdfc0e08]
+== [[_consuming_cache_events]]Receive Changes
+
+A route can start with the cache. It gets a message for each change:
 
 [tabs]
 ====
@@ -156,7 +250,7 @@ Java::
 [source,java]
 ----
 from("jcache:orders?filteredEvents=EXPIRED")
-    .log("Order ${header.CamelJCacheKey} was ${header.CamelJCacheEventType}: ${body}");
+    .log("${header.CamelJCacheKey} ${header.CamelJCacheEventType}: ${body}");
 ----
 
 XML::
@@ -164,8 +258,8 @@ XML::
 [source,xml]
 ----
 <route>
-    <from uri="jcache:orders?filteredEvents=EXPIRED"/>
-    <log message="Order ${header.CamelJCacheKey} was ${header.CamelJCacheEventType}: ${body}"/>
+  <from uri="jcache:orders?filteredEvents=EXPIRED"/>
+  <log message="${header.CamelJCacheKey} ${header.CamelJCacheEventType}: ${body}"/>
 </route>
 ----
 
@@ -180,179 +274,23 @@ YAML::
         filteredEvents: EXPIRED
       steps:
         - log:
-            message: "Order ${header.CamelJCacheKey} was ${header.CamelJCacheEventType}: ${body}"
+            message: "${header.CamelJCacheKey} ${header.CamelJCacheEventType}: ${body}"
 ----
 ====
 
-[summary="JCachePolicy caches the route result keyed by the message body, and skips the route on a cache hit; setKeyExpression, setCache",summary-hash=18d76136]
-=== JCache Policy
+* The types are `CREATED`, `UPDATED`, `REMOVED` and `EXPIRED`. `filteredEvents` are the ones that you do *not* want
+* The body is the new value. With `oldValueRequired=true`, the one before is in the header `CamelJCacheOldValue`
+* Changes are sent by another thread. With `synchronous=true`, the route that changes the cache waits until this route is done
 
-The JCachePolicy is an interceptor around a route that caches the "result of the route" (the message body) after the route is completed.
-If the next time the route is called with a "similar" Exchange, the cached value is used on the Exchange instead of executing the route.
-The policy uses the JSR107/JCache API of a cache implementation, so it's required to add one (e.g., Hazelcast, Ehcache) to the classpath.
+[discrete]
+== The exact rules
 
-The policy takes a _key_ value from the received Exchange to get or store values in the cache.
-By default, the _key_ is the message body.
-For example, if the route - having a JCachePolicy - receives an Exchange with a String body _"fruit"_ and the body at the
-end of the route is "apple", it stores a _key/value_ pair _"fruit=apple"_ in the cache. If next time another Exchange arrives
-with a body _"fruit"_, the value _"apple"_ is taken from the cache instead of letting the route process the Exchange.
+The rest of the page is for looking up.
 
-So by default, the message body at the beginning of the route is the cache _key_ and the body at the end is the stored _value_.
-It's possible to use something else as a _key_ by setting a Camel Expression via `.setKeyExpression()`
-that will be used to determine the key.
+[summary="JCachePolicy around steps: the body before them is the key, the body after them is stored; keyExpression, cacheName, bypassExpression, enabled",summary-hash=646b8d62]
+== [[_jcache_policy]][[_camel_xml_dsl_examples]][[_use_jcachepolicy_in_an_xml_route]][[_partially_wrapped_route]]Cache the Result of Steps
 
-The policy needs a JCache Cache. It can be set directly by `.setCache()` or the policy will try to get or create the Cache
-based on the other parameters set.
-
-Similar caching solution is available, for example, in Spring using the @Cacheable annotation.
-
-
-[summary="Table of the policy fields: cache, cacheManager, cacheName, cacheConfiguration, keyExpression, enabled, with defaults",summary-hash=1cc882ab]
-=== JCachePolicy Fields
-
-[width="100%",cols="2,5,3,2",options="header"]
-|===
-| Name | Description | Default | Type
-| *cache* | The Cache to use to store the cached values. If this value is set, `cacheManager`, `cacheName` and `cacheConfiguration` is ignored. |  | Cache
-| *cacheManager* | The CacheManager to use to look up or create the Cache. Used only if `cache` is not set. | Try to find a `CacheManager` in the `CamelContext` registry or calls the standard JCache `Caching.getCachingProvider().getCacheManager()`. | CacheManager
-| *cacheName* | Name of the cache. Get the Cache from `cacheManager` or create a new one if it doesn't exist. | RouteId of the route. | String
-| *cacheConfiguration* | JCache cache configuration to use if a new Cache is created | Default new `MutableConfiguration` object. | CacheConfiguration
-| *keyExpression* | An Expression to evaluate to determine the cache key. | Exchange body | Expression
-| *enabled* | If the policy is not enabled, no wrapper processor is added to the route. It has impact only during startup, not during runtime. For example, it can be used to disable caching from properties. | true | boolean
-|===
-
-[summary="How the policy picks its cache: a set cache, a set cacheManager, or a CacheManager found in the registry or Caching API",summary-hash=e3b0c442]
-=== How to determine cache to use?
-
-[summary="setCache with a Cache created via MutableConfiguration, expiry policy and the Caching API; Java only",summary-hash=58ac076b]
-=== Set cache
-
-The cache used by the policy can be set directly. This means you have to configure the cache yourself and get a JCache Cache object,
-but this gives the most flexibility. For example, it can be setup in the config xml of the cache provider (Hazelcast, EhCache, ...)
-and used here. Or it's possible to use the standard Caching API as below:
-
-._Java-only: Java programmatic cache configuration with JCachePolicy_
-[source,java]
-----
-MutableConfiguration configuration = new MutableConfiguration<>();
-configuration.setTypes(String.class, Object.class);
-configuration.setExpiryPolicyFactory(CreatedExpiryPolicy.factoryOf(new Duration(TimeUnit.MINUTES, 60)));
-CacheManager cacheManager = Caching.getCachingProvider().getCacheManager();
-Cache cache = cacheManager.createCache("orders",configuration);
-
-JCachePolicy jcachePolicy = new JCachePolicy();
-jcachePolicy.setCache(cache);
-
-from("direct:get-orders")
-    .policy(jcachePolicy)
-    .log("Getting order with id: ${body}")
-    .bean(OrderService.class,"findOrderById(${body})");
-----
-
-[summary="setCacheManager and setCacheName; the cache is looked up or created with cacheConfiguration; Java only",summary-hash=60933cec]
-=== Set cacheManager
-
-If the `cache` is not set, the policy will try to look up or create the cache automatically.
-If the `cacheManager` is set on the policy, it will try to get cache with the set `cacheName` (routeId by default) from the CacheManager.
-If the cache does not exist, it will create a new one using the `cacheConfiguration` (new MutableConfiguration by default).
-
-._Java-only: Java programmatic CacheManager configuration_
-[source,java]
-----
-//In a Spring environment, for example, the CacheManager may already exist as a bean
-@Autowire
-CacheManager cacheManager;
-...
-
-//Cache "items" is used or created if not exists
-JCachePolicy jcachePolicy = new JCachePolicy();
-jcachePolicy.setCacheManager(cacheManager);
-jcachePolicy.setCacheName("items")
-----
-
-[summary="Without cache or cacheManager, a CacheManager from the Camel registry or Caching.getCachingProvider(); cache named after the routeId",summary-hash=698415c9]
-=== Find cacheManager
-
-If `cacheManager` (and the `cache`) is not set, the policy will try to find a JCache CacheManager object:
-
-* Lookup a CacheManager in Camel registry. That falls back on JNDI or Spring context based on the environment
-* Use the standard api `Caching.getCachingProvider().getCacheManager()`
-
-._Java-only: Java DSL with JCachePolicy_
-[source,java]
-----
-//A Cache "getorders" will be used (or created) from the found CacheManager
-from("direct:get-orders").routeId("getorders")
-    .policy(new JCachePolicy())
-    .log("Getting order with id: ${body}")
-    .bean(OrderService.class,"findOrderById(${body})");
-----
-
-[summary="policy() and end() wrap only a route segment in the cache; Java only",summary-hash=01109993]
-=== Partially wrapped route
-
-In the examples above, the whole route was executed or skipped.
-A policy can be used to wrap only a segment of the route instead of all processors.
-
-._Java-only: Java DSL with partial JCachePolicy wrapping_
-[source,java]
-----
-from("direct:get-orders")
-    .log("Order requested: ${body}")
-    .policy(new JCachePolicy())
-        .log("Getting order with id: ${body}")
-        .bean(OrderService.class,"findOrderById(${body})")
-    .end()
-    .log("Order found: ${body}");
-----
-
-The `.log()` at the beginning and at the end of the route is always called, but the section inside `.policy()` and `.end()` is executed based on the cache.
-
-[summary="keyExpression, such as header orderId, replaces the body as cache key; evaluated once at the start of the route; Java only",summary-hash=6662cf09]
-=== KeyExpression
-
-By default, the policy uses the received Exchange body as the _key_, so the default expression is like `simple("$\{body\}")`.
-We can set a different Camel Expression as `keyExpression` which will be evaluated to determine the key.
-For example, if we try to find an `order` by an `orderId` which is in the message headers,
-set `header("orderId")` (or `simple("$\{header.orderId\}")` as `keyExpression`.
-
-The expression is evaluated only once at the beginning of the route to determine the _key_. If nothing was found in cache,
-this _key_ is used to store the _value_ in cache at the end of the route.
-
-._Java-only: Java programmatic JCachePolicy with keyExpression_
-[source,java]
-----
-MutableConfiguration configuration = new MutableConfiguration<>();
-configuration.setTypes(String.class, Order.class);
-configuration.setExpiryPolicyFactory(CreatedExpiryPolicy.factoryOf(new Duration(TimeUnit.MINUTES, 10)));
-
-JCachePolicy jcachePolicy = new JCachePolicy();
-jcachePolicy.setCacheConfiguration(configuration);
-jcachePolicy.setCacheName("orders");
-jcachePolicy.setKeyExpression(simple("${header.orderId}"));
-
-//The cache key is taken from "orderId" header.
-from("direct:get-orders")
-    .policy(jcachePolicy)
-    .log("Getting order with id: ${header.orderId}")
-    .bean(OrderService.class,"findOrderById(${header.orderId})");
-----
-
-[summary="An expression decides per exchange whether to look up the cache or bypass it and run the route",summary-hash=5cf7e59e]
-=== BypassExpression
-
-The `JCachePolicy` can be configured with an `Expression` that can per `Exchange` determine whether
-to look up the value from the cache or bypass. If the expression is evaluated to `false` then the route
-is executed as normal, and the returned value is inserted into the cache for future lookup.
-
-[summary="Using JCachePolicy from XML: policy ref in a route, a JCachePolicy bean in XML, a Hazelcast cache configuration",summary-hash=e3b0c442]
-=== Camel XML DSL examples
-
-[summary="policy ref to a registered JCachePolicy, whole route and partially wrapped; Java, XML, YAML",summary-hash=b7e53a23]
-=== Use JCachePolicy in an XML route
-
-In Camel XML DSL, we need a named reference to the JCachePolicy instance (registered in the Camel registry).
-We have to wrap the route between `<policy>...</policy>` tags after `<from>`.
+A `JCachePolicy` around some steps runs them only when their result is not in the cache. The xref:eips:cache-eip.adoc[Cache EIP] does the same, and is simpler. Use the policy when the cache must be a JCache.
 
 [tabs]
 ====
@@ -361,155 +299,149 @@ Java::
 [source,java]
 ----
 from("direct:get-order")
-    .policy("jCachePolicy")
-        .setBody().method("orderService", "findOrderById(${body})")
+    .log("Looking for ${header.orderId}")
+    .policy("orderPolicy")
+        .log("Not in the cache: ${header.orderId}")
+        .to("direct:ask-service")
+    .end()
+    .log("Found: ${body}");
+----
+
+XML::
++
+[source,xml]
+----
+<route>
+  <from uri="direct:get-order"/>
+  <log message="Looking for ${header.orderId}"/>
+  <policy ref="orderPolicy">
+    <log message="Not in the cache: ${header.orderId}"/>
+    <to uri="direct:ask-service"/>
+  </policy>
+  <log message="Found: ${body}"/>
+</route>
+----
+
+YAML::
++
+[source,yaml]
+----
+- route:
+    from:
+      uri: direct:get-order
+      steps:
+        - log:
+            message: "Looking for ${header.orderId}"
+        - policy:
+            ref: orderPolicy
+            steps:
+              - log:
+                  message: "Not in the cache: ${header.orderId}"
+              - to:
+                  uri: direct:ask-service
+        - log:
+            message: "Found: ${body}"
+----
+====
+
+[[_define_cachepolicy_as_a_bean]][[_keyexpression]]The policy is a bean. It can be in `application.properties`:
+
+[source,properties]
+----
+camel.beans.orderKey = #class:org.apache.camel.model.language.SimpleExpression
+camel.beans.orderKey.expression = ${header.orderId}
+camel.beans.orderPolicy = #class:org.apache.camel.component.jcache.policy.JCachePolicy
+camel.beans.orderPolicy.cacheName = orders
+camel.beans.orderPolicy.keyExpression = #bean:orderKey
+----
+
+With the Camel CLI, add `--dep=camel:jcache` for these lines too. In Java:
+
+._Java-only: a policy for entries that are valid for 10 minutes_
+[source,java]
+----
+MutableConfiguration<String, Object> configuration = new MutableConfiguration<>();
+configuration.setTypes(String.class, Object.class);
+configuration.setExpiryPolicyFactory(
+        CreatedExpiryPolicy.factoryOf(Duration.TEN_MINUTES));
+
+JCachePolicy policy = new JCachePolicy();
+policy.setCacheName("orders");
+policy.setCacheConfiguration(configuration);
+policy.setKeyExpression(simple("${header.orderId}"));
+
+from("direct:get-order")
+    .policy(policy)
+        .to("direct:ask-service")
     .end();
 ----
 
-XML::
-+
-[source,xml]
-----
-<route>
-    <from uri="direct:get-order"/>
-    <policy ref="jCachePolicy" >
-        <setBody>
-            <method ref="orderService" method="findOrderById(${body})"/>
-        </setBody>
-    </policy>
-</route>
-----
+[summary="The fields of JCachePolicy: cache, cacheManager, cacheName, cacheConfiguration, keyExpression, bypassExpression, enabled",summary-hash=1115f999]
+=== [[_jcachepolicy_fields]][[_how_to_determine_cache_to_use]][[_set_cache]][[_set_cachemanager]][[_find_cachemanager]][[_bypassexpression]]Settings of the Policy
 
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:get-order
-      steps:
-        - policy:
-            ref: jCachePolicy
-            steps:
-              - setBody:
-                  expression:
-                    method:
-                      ref: orderService
-                      method: "findOrderById(${body})"
-----
-====
+[cols="2,5",options="header"]
+|===
+| Setting | What it is
 
-See this example when only a part of the route is wrapped:
+| `keyExpression`
+| Makes the key. Without it, the body before the steps is the key
 
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:get-order")
-    .log("Start - This is always called. body:${body}")
-    .policy("jCachePolicy")
-        .log("Executing route, not found in cache. body:${body}")
-        .setBody().method("orderService", "findOrderById(${body})")
-    .end()
-    .log("End - This is always called. body:${body}");
-----
+| `cacheName`
+| The name of the cache. Without it, the id of the route
 
-XML::
-+
-[source,xml]
-----
-<route>
-    <from uri="direct:get-order"/>
-    <log message="Start - This is always called. body:${body}"/>
-    <policy ref="jCachePolicy" >
-        <log message="Executing route, not found in cache. body:${body}"/>
-        <setBody>
-            <method ref="orderService" method="findOrderById(${body})"/>
-        </setBody>
-    </policy>
-    <log message="End - This is always called. body:${body}"/>
-</route>
-----
+| `cacheConfiguration`
+| How to make the cache, when it is not there yet. Without it, nothing expires
 
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:get-order
-      steps:
-        - log:
-            message: "Start - This is always called. body:${body}"
-        - policy:
-            ref: jCachePolicy
-            steps:
-              - log:
-                  message: "Executing route, not found in cache. body:${body}"
-              - setBody:
-                  expression:
-                    method:
-                      ref: orderService
-                      method: "findOrderById(${body})"
-        - log:
-            message: "End - This is always called. body:${body}"
-----
-====
+| `cacheManager`
+| Where the cache is. Without it, Camel takes a `CacheManager` from the registry, or the one of the provider
 
+| `cache`
+| The cache itself. The three settings before are not used then
 
-[summary="A JCachePolicy XML bean with cacheName and a SimpleExpression keyExpression",summary-hash=69bf5cf9]
-=== Define CachePolicy as a bean
+| `bypassExpression`
+| When it is `true` for a message, the steps run even if the result is in the cache, and the new result is stored. So a caller can ask for a fresh value
 
-It's more convenient to create a JCachePolicy in Java, especially within a RouteBuilder using the Camel DSL expressions,
-but see this example to define it in XML:
+| `enabled`
+| `false` turns the policy off. This counts only at the start
+|===
+
+[summary="Null key, null result, failed steps, a closed cache, and the cache is cleared when the route stops",summary-hash=e83f0623]
+=== [[_special_scenarios_and_error_handling]]What the Policy Does Not Store
+
+* When the key is `null`, the steps run, and nothing is stored
+* When the steps fail, or their result is `null`, nothing is stored. When an error is `handled`, the body after that is stored
+* Only the body is stored, and no headers
+* When two messages with the same new key come at the same time, the steps run for both
+* The cache is emptied when the route stops
+* When somebody has closed the cache, the steps run for each message
+
+[summary="hazelcast.xml with a cache element and its expiry policy",summary-hash=4ce3911f]
+== [[_create_cache_from_xml]]A Cache in the File of Hazelcast
+
+With Hazelcast as the provider, the file `hazelcast.xml` on the classpath has the settings of the cache:
 
 [source,xml]
 ----
-<bean name="jCachePolicy" type="org.apache.camel.component.jcache.policy.JCachePolicy">
-  <properties>
-    <property key="cacheName" value="spring"/>
-    <property key="keyExpression" value="#class:org.apache.camel.model.language.SimpleExpression"/>
-    <property key="keyExpression.expression" value="${header.mykey}"/>
-  </properties>
-</bean>
-----
-
-[summary="A hazelcast.xml cache configuration with key and value types and an expiry policy",summary-hash=98f22076]
-=== Create Cache from XML
-
-It's not strictly speaking related to Camel XML DSL, but JCache providers usually have a way to configure the cache in an XML file.
-For example with Hazelcast, you can add a `hazelcast.xml` to classpath to configure the cache "spring" used in the example above.
-
-[source,xml]
-----
-<hazelcast xmlns="http://www.hazelcast.com/schema/config"
-           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-           xsi:schemaLocation="http://www.hazelcast.com/schema/config http://www.hazelcast.com/schema/config/hazelcast-config-4.0.xsd">
-
-    <cache name="spring">
-        <key-type class-name="java.lang.String"/>
-        <value-type class-name="java.lang.String"/>
-        <expiry-policy-factory>
-            <timed-expiry-policy-factory expiry-policy-type="CREATED" duration-amount="60" time-unit="MINUTES"/>
-        </expiry-policy-factory>
-    </cache>
-
+<hazelcast xmlns="http://www.hazelcast.com/schema/config">
+  <cache name="orders">
+    <key-type class-name="java.lang.String"/>
+    <value-type class-name="java.lang.String"/>
+    <expiry-policy-factory>
+      <timed-expiry-policy-factory expiry-policy-type="CREATED"
+                                   duration-amount="60" time-unit="MINUTES"/>
+    </expiry-policy-factory>
+  </cache>
 </hazelcast>
 ----
 
-[summary="Closed cache skips caching; null key does nothing; handled exceptions store the body; keyExpression errors fail the route",summary-hash=13b0ec04]
-=== Special scenarios and error handling
+[summary="jcache:cacheName with options; the tables of component and endpoint options and headers",summary-hash=a1e4bd37]
+== URI format
 
-If the Cache used by the policy is closed (can be done dynamically), the whole caching functionality is skipped,
-the route will be executed every time.
+----
+jcache:cacheName[?options]
+----
 
-If the determined _key_ is _null_, nothing is looked up or stored in cache.
-
-In case of an exception during the route, the error handled is called as always. If the exception gets `handled()`,
-the policy stores the Exchange body. Otherwise, nothing is added to the cache.
-If an exception happens during evaluating the keyExpression, the routing fails, the error handler is called as normally.
+include::partial$component-options-links.adoc[]
 
 // component options: START
 include::partial$component-configure-options.adoc[]

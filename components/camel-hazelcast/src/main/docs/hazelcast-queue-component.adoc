@@ -12,32 +12,14 @@
 :group: Hazelcast
 :infra: hazelcast
 
-The http://www.hazelcast.com/[Hazelcast] Queue component is one of Camel Hazelcast Components which allows you to access Hazelcast distributed queue.
+Put items into a https://docs.hazelcast.com/hazelcast/latest/data-structures/queue[Hazelcast queue], which all instances of your application share, and take them out again. Each item goes to only one of them.
 
 include::partial$component-facts.adoc[]
 
-include::partial$component-options-links.adoc[]
+[summary="Add the body to hazelcast-queue:orders, and take it out with queueConsumerMode=poll",summary-hash=626c0ae2]
+== Example
 
-[summary="The 12 producer operations: add, put, poll, peek, offer, removevalue, remainingCapacity, removeAll, removeIf, drainTo, take, retainAll",summary-hash=1f66d9e3]
-== Queue producer – to(“hazelcast-queue:foo”)
-
-The queue producer provides 12 operations:
-
-* add
-* put
-* poll
-* peek
-* offer
-* removevalue
-* remainingCapacity
-* removeAll
-* removeIf
-* drainTo
-* take
-* retainAll
-
-[summary="add with the CamelHazelcastOperationType header set to add, in Java, XML and YAML",summary-hash=c3563afe]
-=== Example for *add*:
+The first route puts an order into the queue. The second one takes the orders out, one after the other:
 
 [tabs]
 ====
@@ -45,22 +27,27 @@ Java::
 +
 [source,java]
 ----
-from("direct:add")
-    .setHeader("CamelHazelcastOperationType", constant("add"))
-    .to("hazelcast-queue:bar");
+from("direct:order")
+    .to("hazelcast-queue:orders");
+
+from("hazelcast-queue:orders?queueConsumerMode=poll")
+    .log("Order: ${body}");
 ----
 
 XML::
 +
 [source,xml]
 ----
-<route>
-  <from uri="direct:add"/>
-  <setHeader name="CamelHazelcastOperationType">
-    <constant>add</constant>
-  </setHeader>
-  <to uri="hazelcast-queue:bar"/>
-</route>
+<routes>
+  <route>
+    <from uri="direct:order"/>
+    <to uri="hazelcast-queue:orders"/>
+  </route>
+  <route>
+    <from uri="hazelcast-queue:orders?queueConsumerMode=poll"/>
+    <log message="Order: ${body}"/>
+  </route>
+</routes>
 ----
 
 YAML::
@@ -69,657 +56,144 @@ YAML::
 ----
 - route:
     from:
-      uri: direct:add
+      uri: direct:order
       steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: add
         - to:
-            uri: hazelcast-queue:bar
-----
-====
+            uri: hazelcast-queue:orders
 
-[summary="put with the CamelHazelcastOperationType header set to put, in Java, XML and YAML",summary-hash=c832be5e]
-=== Example for *put*:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:put")
-    .setHeader("CamelHazelcastOperationType", constant("put"))
-    .to("hazelcast-queue:bar");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="direct:put"/>
-  <setHeader name="CamelHazelcastOperationType">
-    <constant>put</constant>
-  </setHeader>
-  <to uri="hazelcast-queue:bar"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
 - route:
     from:
-      uri: direct:put
-      steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: put
-        - to:
-            uri: hazelcast-queue:bar
-----
-====
-
-[summary="poll with the CamelHazelcastOperationType header set to poll, in Java, XML and YAML",summary-hash=eaedf75f]
-=== Example for *poll*:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:poll")
-    .setHeader("CamelHazelcastOperationType", constant("poll"))
-    .to("hazelcast-queue:bar");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="direct:poll"/>
-  <setHeader name="CamelHazelcastOperationType">
-    <constant>poll</constant>
-  </setHeader>
-  <to uri="hazelcast-queue:bar"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:poll
-      steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: poll
-        - to:
-            uri: hazelcast-queue:bar
-----
-====
-
-[summary="peek with the CamelHazelcastOperationType header set to peek, in Java, XML and YAML",summary-hash=5f6e2e92]
-=== Example for *peek*:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:peek")
-    .setHeader("CamelHazelcastOperationType", constant("peek"))
-    .to("hazelcast-queue:bar");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="direct:peek"/>
-  <setHeader name="CamelHazelcastOperationType">
-    <constant>peek</constant>
-  </setHeader>
-  <to uri="hazelcast-queue:bar"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:peek
-      steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: peek
-        - to:
-            uri: hazelcast-queue:bar
-----
-====
-
-[summary="offer with the CamelHazelcastOperationType header set to offer, in Java, XML and YAML",summary-hash=35f2a567]
-=== Example for *offer*:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:offer")
-    .setHeader("CamelHazelcastOperationType", constant("offer"))
-    .to("hazelcast-queue:bar");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="direct:offer"/>
-  <setHeader name="CamelHazelcastOperationType">
-    <constant>offer</constant>
-  </setHeader>
-  <to uri="hazelcast-queue:bar"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:offer
-      steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: offer
-        - to:
-            uri: hazelcast-queue:bar
-----
-====
-
-[summary="removeValue with the CamelHazelcastOperationType header set to removeValue, in Java, XML and YAML",summary-hash=f4ee52f2]
-=== Example for *removevalue*:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:removevalue")
-    .setHeader("CamelHazelcastOperationType", constant("removeValue"))
-    .to("hazelcast-queue:bar");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="direct:removevalue"/>
-  <setHeader name="CamelHazelcastOperationType">
-    <constant>removeValue</constant>
-  </setHeader>
-  <to uri="hazelcast-queue:bar"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:removevalue
-      steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: removeValue
-        - to:
-            uri: hazelcast-queue:bar
-----
-====
-
-[summary="remainingCapacity with the CamelHazelcastOperationType header set to remainingCapacity, in Java, XML and YAML",summary-hash=3c0ef224]
-=== Example for *remaining capacity*:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:remaining-capacity")
-    .setHeader("CamelHazelcastOperationType", constant("remainingCapacity"))
-    .to("hazelcast-queue:bar");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="direct:remaining-capacity"/>
-  <setHeader name="CamelHazelcastOperationType">
-    <constant>remainingCapacity</constant>
-  </setHeader>
-  <to uri="hazelcast-queue:bar"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:remaining-capacity
-      steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: remainingCapacity
-        - to:
-            uri: hazelcast-queue:bar
-----
-====
-
-[summary="removeAll with the CamelHazelcastOperationType header set to removeAll, in Java, XML and YAML",summary-hash=17911370]
-=== Example for *remove all*:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:removeAll")
-    .setHeader("CamelHazelcastOperationType", constant("removeAll"))
-    .to("hazelcast-queue:bar");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="direct:removeAll"/>
-  <setHeader name="CamelHazelcastOperationType">
-    <constant>removeAll</constant>
-  </setHeader>
-  <to uri="hazelcast-queue:bar"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:removeAll
-      steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: removeAll
-        - to:
-            uri: hazelcast-queue:bar
-----
-====
-
-[summary="removeIf in Java, XML and YAML; the body is a java.util.function.Predicate, result true when removed; not atomic",summary-hash=f1cb63ba]
-=== Example for *remove if*:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:removeIf")
-    .setHeader("CamelHazelcastOperationType", constant("removeIf"))
-    .to("hazelcast-queue:bar");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="direct:removeIf"/>
-  <setHeader name="CamelHazelcastOperationType">
-    <constant>removeIf</constant>
-  </setHeader>
-  <to uri="hazelcast-queue:bar"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:removeIf
-      steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: removeIf
-        - to:
-            uri: hazelcast-queue:bar
-----
-====
-
-The message body is the `java.util.function.Predicate` that selects the items to remove, and after the call the body
-is `true` when an item was removed. A Hazelcast queue cannot remove through its iterator, so the producer tests the
-items the queue holds and then removes the matching ones in one call: the operation is not atomic.
-
-[summary="drainTo in Java, XML and YAML; the CamelHazelcastDrainToCollection header is required, the body is the number of items moved",summary-hash=6008496c]
-=== Example for *drain to*:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:drainTo")
-    .setHeader("CamelHazelcastOperationType", constant("drainTo"))
-    .to("hazelcast-queue:bar");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="direct:drainTo"/>
-  <setHeader name="CamelHazelcastOperationType">
-    <constant>drainTo</constant>
-  </setHeader>
-  <to uri="hazelcast-queue:bar"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:drainTo
-      steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: drainTo
-        - to:
-            uri: hazelcast-queue:bar
-----
-====
-
-The *CamelHazelcastDrainToCollection* header must hold the `Collection` the items are moved into: without it the
-producer fails. After the call the body is the number of items moved.
-
-[summary="take with the CamelHazelcastOperationType header set to take, in Java, XML and YAML",summary-hash=decffa09]
-=== Example for *take*:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:take")
-    .setHeader("CamelHazelcastOperationType", constant("take"))
-    .to("hazelcast-queue:bar");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="direct:take"/>
-  <setHeader name="CamelHazelcastOperationType">
-    <constant>take</constant>
-  </setHeader>
-  <to uri="hazelcast-queue:bar"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:take
-      steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: take
-        - to:
-            uri: hazelcast-queue:bar
-----
-====
-
-[summary="retainAll with the CamelHazelcastOperationType header set to retainAll, in Java, XML and YAML",summary-hash=5b6860f2]
-=== Example for *retain all*:
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("direct:retainAll")
-    .setHeader("CamelHazelcastOperationType", constant("retainAll"))
-    .to("hazelcast-queue:bar");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="direct:retainAll"/>
-  <setHeader name="CamelHazelcastOperationType">
-    <constant>retainAll</constant>
-  </setHeader>
-  <to uri="hazelcast-queue:bar"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: direct:retainAll
-      steps:
-        - setHeader:
-            name: CamelHazelcastOperationType
-            expression:
-              constant:
-                expression: retainAll
-        - to:
-            uri: hazelcast-queue:bar
-----
-====
-
-[summary="queueConsumerMode=Poll returns the head of the queue or null; Listen mode with CamelHazelcastListenerAction added or removed; Java, XML, YAML",summary-hash=7b55b5ec]
-== Queue consumer – from(“hazelcast-queue:foo”)
-
-The queue consumer provides two different modes:
-
-* Poll
-* Listen
-
-Sample for *Poll* mode
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("hazelcast-queue:foo?queueConsumerMode=Poll")
-    .to("mock:result");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="hazelcast-queue:foo?queueConsumerMode=Poll"/>
-  <to uri="mock:result"/>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: hazelcast-queue:foo
+      uri: hazelcast-queue:orders
       parameters:
-        queueConsumerMode: Poll
-      steps:
-        - to:
-            uri: mock:result
-----
-====
-
-In this way, the consumer will poll the queue and return the head of the queue or null after a timeout.
-
-By default, one thread polls the queue, so the items are routed one at a time, in the order of the queue. Set `poolSize`
-to a higher value to poll with that many threads: the items are then routed concurrently, and the order is not kept.
-
-
-In Listen mode instead, the consumer will listen for events on queue.
-
-The queue consumer in Listen mode provides 2 operations:
-* add
-* remove
-
-Sample for *Listen* mode
-
-[tabs]
-====
-Java::
-+
-[source,java]
-----
-from("hazelcast-queue:mm")
-    .log("object...")
-    .choice()
-        .when(header("CamelHazelcastListenerAction").isEqualTo("added"))
-            .log("...added")
-            .to("mock:added")
-        .when(header("CamelHazelcastListenerAction").isEqualTo("removed"))
-            .log("...removed")
-            .to("mock:removed")
-        .otherwise()
-            .log("fail!");
-----
-
-XML::
-+
-[source,xml]
-----
-<route>
-  <from uri="hazelcast-queue:mm"/>
-  <log message="object..."/>
-  <choice>
-    <when>
-      <simple>${header.CamelHazelcastListenerAction} == 'added'</simple>
-      <log message="...added"/>
-      <to uri="mock:added"/>
-    </when>
-    <when>
-      <simple>${header.CamelHazelcastListenerAction} == 'removed'</simple>
-      <log message="...removed"/>
-      <to uri="mock:removed"/>
-    </when>
-    <otherwise>
-      <log message="fail!"/>
-    </otherwise>
-  </choice>
-</route>
-----
-
-YAML::
-+
-[source,yaml]
-----
-- route:
-    from:
-      uri: hazelcast-queue:mm
+        queueConsumerMode: poll
       steps:
         - log:
-            message: "object..."
-        - choice:
-            when:
-              - expression:
-                  simple:
-                    expression: "${header.CamelHazelcastListenerAction} == 'added'"
-                steps:
-                  - log:
-                      message: "...added"
-                  - to:
-                      uri: mock:added
-              - expression:
-                  simple:
-                    expression: "${header.CamelHazelcastListenerAction} == 'removed'"
-                steps:
-                  - log:
-                      message: "...removed"
-                  - to:
-                      uri: mock:removed
-            otherwise:
-              steps:
-                - log:
-                    message: "fail!"
+            message: "Order: ${body}"
 ----
 ====
+
+Start one Hazelcast for all your routes, in `application.properties`:
+
+[source,properties]
+----
+camel.beans.hazelcast = #class:com.hazelcast.core.Hazelcast#newHazelcastInstance
+camel.component.hazelcast-queue.hazelcast-instance = #bean:hazelcast
+----
+
+With the Camel CLI, add `--dep=camel:hazelcast`, as the properties use a class of Hazelcast. Without these two lines, each endpoint starts a Hazelcast of its own. To use a Hazelcast server, see xref:hazelcast-summary.adoc#_connect_to_a_server[Connect to a server].
+
+IMPORTANT: Always set `queueConsumerMode=poll` when you want to take the items out. The default, `listen`, only tells you that the queue has changed, and leaves the items there.
+
+An item is out of the queue before the route runs. When the route fails, or the application stops hard, the item is lost. When this is not good enough, use xref:hazelcast-seda-component.adoc#_do_not_lose_messages[Hazelcast SEDA with transacted], which works with the same queue.
+
+For more speed, set `poolSize` to the number of threads that take items at the same time. The items are then no longer done in the order of the queue.
+
+[summary="The operations of defaultOperation or the CamelHazelcastOperationType header: add, put, offer, poll, take, peek, drainTo, remainingCapacity, removeValue, removeAll, retainAll, removeIf",summary-hash=1054fca2]
+== [[_queue_producer_tohazelcast_queuefoo]][[_example_for_add]][[_example_for_put]][[_example_for_poll]][[_example_for_peek]][[_example_for_offer]][[_example_for_removevalue]][[_example_for_remaining_capacity]][[_example_for_remove_all]][[_example_for_remove_if]][[_example_for_drain_to]][[_example_for_take]][[_example_for_retain_all]]Operations
+
+Set the operation with `defaultOperation` on the endpoint. The header `CamelHazelcastOperationType` is stronger than the option. Without both, the message fails.
+
+[cols="2,3,4",options="header"]
+|===
+| Operation | What you give | What happens
+
+| `add`
+| Body
+| Puts the body at the end. This is the default. When the queue is full, the message fails
+
+| `put`
+| Body
+| The same, but waits when the queue is full
+
+| `offer`
+| Body
+| The same, but when the queue is full, the item is dropped, and the route does not see it
+
+| `poll`
+| 
+| The body is the first item, which is then out of the queue. It is `null` when the queue is empty
+
+| `take`
+| 
+| The same, but waits until there is an item
+
+| `peek`
+| 
+| The body is the first item, which stays in the queue
+
+| `drainTo`
+| Header `CamelHazelcastDrainToCollection` with a `Collection`
+| Moves all items into this collection. The body is their number
+
+| `remainingCapacity`
+| 
+| The body is how many more items fit in
+
+| `removeValue`
+| Body
+| Removes this item. Without a body, the first one
+
+| `removeAll`
+| A collection as the body
+| Removes all these items
+
+| `retainAll`
+| A collection as the body
+| Removes all items that are not in the collection
+
+| `removeIf`
+| A `java.util.function.Predicate` as the body
+| Removes the items for which it is true. The body is `true` when there was one. This is done in two steps, so another instance can change the queue in between
+|===
+
+A queue has no limit by default. Set `max-size` in the xref:hazelcast-summary.adoc#_settings_of_hazelcast[settings of Hazelcast].
+
+[summary="from hazelcast-queue: CamelHazelcastListenerAction added or removed; the body is an ItemEvent, its getItem the item",summary-hash=98c3bb79]
+== [[_queue_consumer_fromhazelcast_queuefoo]]Receive Changes
+
+[tabs]
+====
+Java::
++
+[source,java]
+----
+from("hazelcast-queue:orders")
+    .log("${header.CamelHazelcastListenerAction}: ${body.item}");
+----
+
+XML::
++
+[source,xml]
+----
+<route>
+  <from uri="hazelcast-queue:orders"/>
+  <log message="${header.CamelHazelcastListenerAction}: ${body.item}"/>
+</route>
+----
+
+YAML::
++
+[source,yaml]
+----
+- route:
+    from:
+      uri: hazelcast-queue:orders
+      steps:
+        - log:
+            message: "${header.CamelHazelcastListenerAction}: ${body.item}"
+----
+====
+
+`CamelHazelcastListenerAction` is `added` or `removed`. The body is an `ItemEvent` of Hazelcast, so the item is `+${body.item}+`. Each instance with this route gets each change.
+
+[summary="hazelcast-queue:name with options; the tables of component and endpoint options and headers",summary-hash=bb16e29f]
+== URI format
+
+----
+hazelcast-queue:name[?options]
+----
+
+include::partial$component-options-links.adoc[]
 
 // component options: START
 include::partial$component-configure-options.adoc[]
