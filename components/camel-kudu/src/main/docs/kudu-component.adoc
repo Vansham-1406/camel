@@ -9,73 +9,332 @@
 :component-header: Only producer is supported
 :category: database,iot,cloud
 
-The Kudu component supports storing and retrieving data from/to https://kudu.apache.org/[Apache Kudu], a free and open source column-oriented data store of the Apache Hadoop ecosystem.
+Write rows into https://kudu.apache.org/[Apache Kudu] and read them. Kudu is a database for large tables that change all the time and are analysed at the same time.
 
 include::partial$component-facts.adoc[]
 
-include::partial$component-options-links.adoc[]
+[summary="JSON from HTTP becomes a Map, upsert into kudu:localhost:7051/orders; a timer scans the table",summary-hash=ced2925e]
+== [[_usage]][[_prerequisites]]Example
 
-[summary="A running Apache Kudu instance is required",summary-hash=809e016f]
-== Prerequisites
+The first route stores an order. The second one reads the whole table:
 
-You must have a valid Kudu instance running. More information is available at https://kudu.apache.org/[Apache Kudu].
+[tabs]
+====
+Java::
++
+[source,java]
+----
+from("platform-http:/orders?httpMethodRestrict=POST")
+    .unmarshal().json()
+    .to("kudu:localhost:7051/orders?operation=UPSERT")
+    .setBody(constant("stored"));
 
+from("timer:report?period=60000")
+    .to("kudu:localhost:7051/orders?operation=SCAN")
+    .log("${body}");
+----
 
-[summary="Body formats for write operations and scan, a YAML example, and the KuduRowErrorException on row errors",summary-hash=e3b0c442]
-== Usage
+XML::
++
+[source,xml]
+----
+<routes>
+  <route>
+    <from uri="platform-http:/orders?httpMethodRestrict=POST"/>
+    <unmarshal>
+      <json/>
+    </unmarshal>
+    <to uri="kudu:localhost:7051/orders?operation=UPSERT"/>
+    <setBody>
+      <constant>stored</constant>
+    </setBody>
+  </route>
+  <route>
+    <from uri="timer:report?period=60000"/>
+    <to uri="kudu:localhost:7051/orders?operation=SCAN"/>
+    <log message="${body}"/>
+  </route>
+</routes>
+----
 
-[summary="Input body formats of the write operations: a Map per row",summary-hash=e3b0c442]
-=== Input Body formats
-
-[summary="The input body is a java.util.Map of column name to column value, representing one table row",summary-hash=111a4548]
-==== Insert, delete, update, and upsert
-
-The input body format has to be a `java.util.Map<String, Object>`.
-This map will represent a row of the table whose elements are columns, where the key is the column name and the value is the value of the column.
-
-[summary="Output body format of the scan operation: a List of row Maps",summary-hash=e3b0c442]
-=== Output Body formats
-
-[summary="scan returns a java.util.List of Map, one Map of column name to column value per table row",summary-hash=b1198c36]
-==== Scan
-
-The output body format will be a `java.util.List<java.util.Map<String, Object>>`.
-Each element of the list will be a different row of the table.
-Each row is a `Map<String, Object>` whose elements will be each pair of column name and column value for that row.
-
-[summary="YAML routes: insert a row from JSON unmarshalled to a Map with operation=insert, and a timer route with operation=scan",summary-hash=7d8d1a23]
-=== Example
-
-The first route inserts a row from a JSON message, which the JSON data format turns into a `Map`. The second route scans the table:
-
+YAML::
++
 [source,yaml]
 ----
 - route:
     from:
-      uri: direct:insertOrder
+      uri: platform-http:/orders
+      parameters:
+        httpMethodRestrict: POST
       steps:
         - unmarshal:
             json: {}
         - to:
             uri: kudu:localhost:7051/orders
             parameters:
-              operation: insert
+              operation: UPSERT
+        - setBody:
+            expression:
+              constant:
+                expression: stored
+
 - route:
     from:
-      uri: timer:scan
+      uri: timer:report
       parameters:
-        repeatCount: 1
+        period: 60000
       steps:
         - to:
             uri: kudu:localhost:7051/orders
             parameters:
-              operation: scan
+              operation: SCAN
         - log:
-            message: "Rows: ${body}"
+            message: "${body}"
+----
+====
+
+[source,bash]
+----
+curl -H 'Content-Type: application/json' http://localhost:8080/orders \
+  -d '{"id": 1, "customer": "anna", "total": 25.5}'
 ----
 
-[summary="KuduRowErrorException and getRowError() for rejected rows (duplicate key, missing row; use upsert) or failed requests such as timeouts",summary-hash=cd53f161]
-=== Row errors
+It writes `+[{total=25.5, id=1, customer=anna}]+`.
+
+The address is the one of the Kudu master. The https://kudu.apache.org/docs/quickstart.html[quickstart] of Kudu shows how to start one on your machine. The table must be there, see <<_make_a_table>>.
+
+[summary="Table of operation INSERT, UPSERT, UPDATE, DELETE, SCAN, CREATE_TABLE with the body before and after",summary-hash=699a8b05]
+== [[_input_body_formats]][[_insert_delete_update_and_upsert]][[_output_body_formats]][[_scan]]Operations
+
+`operation` has no default. A row is a `Map`, with the names of the columns and their values.
+
+[cols="2,4,3",options="header"]
+|===
+| operation | What it does | The body after it
+
+| `INSERT`
+| Adds the row in the body. Fails when the key is already there
+| Stays
+
+| `UPSERT`
+| Adds the row, or changes it when the key is there
+| Stays
+
+| `UPDATE`
+| Changes the row. Fails when there is no such key
+| Stays
+
+| `DELETE`
+| Deletes the row with this key. Other columns in the `Map` do not matter
+| Stays
+
+| `SCAN`
+| Reads the table
+| A `List` with a `Map` for each row
+
+| `CREATE_TABLE`
+| Makes the table
+| Stays
+|===
+
+* One message is one row. For many rows, use the xref:eips:split-eip.adoc[Split] EIP
+* Use the exact type of the column. For a column of the type `DOUBLE`, `25` fails with `Value type does not match column type`, and `25.0` works
+* A name that is not a column of the table fails the message
+
+[summary="SCAN with CamelKuduScanColumnNames, CamelKuduScanPredicate and CamelKuduScanLimit headers",summary-hash=fd7a948a]
+== Read Only Some Rows
+
+Headers say which rows and columns you want. This gives the customers with an order of more than 20 EUR, but not more than ten:
+
+[tabs]
+====
+Java::
++
+[source,java]
+----
+from("direct:large")
+    .setHeader("CamelKuduScanColumnNames")
+        .groovy("['customer']")
+    .setHeader("CamelKuduScanPredicate").groovy("""
+        import org.apache.kudu.ColumnSchema.ColumnSchemaBuilder
+        import org.apache.kudu.Type
+        import org.apache.kudu.client.KuduPredicate
+        def total = new ColumnSchemaBuilder('total', Type.DOUBLE).build()
+        KuduPredicate.newComparisonPredicate(
+            total, KuduPredicate.ComparisonOp.GREATER, 20.0d)""")
+    .setHeader("CamelKuduScanLimit", constant("10"))
+    .to("kudu:localhost:7051/orders?operation=SCAN")
+    .log("${body}");
+----
+
+XML::
++
+[source,xml]
+----
+<route>
+  <from uri="direct:large"/>
+  <setHeader name="CamelKuduScanColumnNames">
+    <groovy>['customer']</groovy>
+  </setHeader>
+  <setHeader name="CamelKuduScanPredicate">
+    <groovy>
+      import org.apache.kudu.ColumnSchema.ColumnSchemaBuilder
+      import org.apache.kudu.Type
+      import org.apache.kudu.client.KuduPredicate
+      def total = new ColumnSchemaBuilder('total', Type.DOUBLE).build()
+      KuduPredicate.newComparisonPredicate(
+          total, KuduPredicate.ComparisonOp.GREATER, 20.0d)
+    </groovy>
+  </setHeader>
+  <setHeader name="CamelKuduScanLimit">
+    <constant>10</constant>
+  </setHeader>
+  <to uri="kudu:localhost:7051/orders?operation=SCAN"/>
+  <log message="${body}"/>
+</route>
+----
+
+YAML::
++
+[source,yaml]
+----
+- route:
+    from:
+      uri: direct:large
+      steps:
+        - setHeader:
+            name: CamelKuduScanColumnNames
+            expression:
+              groovy:
+                expression: "['customer']"
+        - setHeader:
+            name: CamelKuduScanPredicate
+            expression:
+              groovy:
+                expression: |-
+                  import org.apache.kudu.ColumnSchema.ColumnSchemaBuilder
+                  import org.apache.kudu.Type
+                  import org.apache.kudu.client.KuduPredicate
+                  def total = new ColumnSchemaBuilder('total', Type.DOUBLE).build()
+                  KuduPredicate.newComparisonPredicate(
+                      total, KuduPredicate.ComparisonOp.GREATER, 20.0d)
+        - setHeader:
+            name: CamelKuduScanLimit
+            expression:
+              constant:
+                expression: "10"
+        - to:
+            uri: kudu:localhost:7051/orders
+            parameters:
+              operation: SCAN
+        - log:
+            message: "${body}"
+----
+====
+
+All rows of the answer are in the memory at the same time. So do not read a large table without a limit.
+
+With the Camel CLI, add `--dep=camel:kudu`, as the script uses classes of Kudu.
+
+[summary="CREATE_TABLE with CamelKuduSchema and CamelKuduTableOptions: hash partitions and number of replicas",summary-hash=865c00e4]
+== Make a Table
+
+[tabs]
+====
+Java::
++
+[source,java]
+----
+from("timer:setup?repeatCount=1")
+    .setHeader("CamelKuduSchema").groovy("""
+        import org.apache.kudu.ColumnSchema.ColumnSchemaBuilder
+        import org.apache.kudu.Schema
+        import org.apache.kudu.Type
+        new Schema([
+            new ColumnSchemaBuilder('id', Type.INT32).key(true).build(),
+            new ColumnSchemaBuilder('customer', Type.STRING).build(),
+            new ColumnSchemaBuilder('total', Type.DOUBLE).build()])""")
+    .setHeader("CamelKuduTableOptions").groovy("""
+        import org.apache.kudu.client.CreateTableOptions
+        new CreateTableOptions().addHashPartitions(['id'], 2).setNumReplicas(1)""")
+    .to("kudu:localhost:7051/orders?operation=CREATE_TABLE");
+----
+
+XML::
++
+[source,xml]
+----
+<route>
+  <from uri="timer:setup?repeatCount=1"/>
+  <setHeader name="CamelKuduSchema">
+    <groovy>
+      import org.apache.kudu.ColumnSchema.ColumnSchemaBuilder
+      import org.apache.kudu.Schema
+      import org.apache.kudu.Type
+      new Schema([
+          new ColumnSchemaBuilder('id', Type.INT32).key(true).build(),
+          new ColumnSchemaBuilder('customer', Type.STRING).build(),
+          new ColumnSchemaBuilder('total', Type.DOUBLE).build()])
+    </groovy>
+  </setHeader>
+  <setHeader name="CamelKuduTableOptions">
+    <groovy>
+      import org.apache.kudu.client.CreateTableOptions
+      new CreateTableOptions().addHashPartitions(['id'], 2).setNumReplicas(1)
+    </groovy>
+  </setHeader>
+  <to uri="kudu:localhost:7051/orders?operation=CREATE_TABLE"/>
+</route>
+----
+
+YAML::
++
+[source,yaml]
+----
+- route:
+    from:
+      uri: timer:setup
+      parameters:
+        repeatCount: 1
+      steps:
+        - setHeader:
+            name: CamelKuduSchema
+            expression:
+              groovy:
+                expression: |-
+                  import org.apache.kudu.ColumnSchema.ColumnSchemaBuilder
+                  import org.apache.kudu.Schema
+                  import org.apache.kudu.Type
+                  new Schema([
+                      new ColumnSchemaBuilder('id', Type.INT32).key(true).build(),
+                      new ColumnSchemaBuilder('customer', Type.STRING).build(),
+                      new ColumnSchemaBuilder('total', Type.DOUBLE).build()])
+        - setHeader:
+            name: CamelKuduTableOptions
+            expression:
+              groovy:
+                expression: |-
+                  import org.apache.kudu.client.CreateTableOptions
+                  new CreateTableOptions().addHashPartitions(['id'], 2).setNumReplicas(1)
+        - to:
+            uri: kudu:localhost:7051/orders
+            parameters:
+              operation: CREATE_TABLE
+----
+====
+
+* The key columns come first
+* The options must say how Kudu divides the table, here into two parts by the `id`
+* One copy of the data (`setNumReplicas(1)`) is for tests. Without this line, Kudu wants three servers
+* The message fails when the table is already there
+
+[discrete]
+== The exact rules
+
+The rest of the page is for looking up.
+
+[summary="KuduRowErrorException and getRowError() for rejected rows (duplicate key, missing row) or failed requests such as timeouts",summary-hash=5e797ed0]
+== [[_row_errors]]When a Row Is Not Written
 
 The producer fails the exchange with a `KuduRowErrorException` when the answer to an insert, delete, update or upsert
 carries a row error. Its `getRowError()` returns the row error of the Kudu client, whose status tells the kind of
@@ -85,6 +344,20 @@ error. There are two cases:
 that is not in the table. The row was not written. Use the `upsert` operation to write a row whether it exists or not.
 * a request that failed, for example because it timed out or because no tablet server could be reached. The Kudu
 client reports it the same way. In this case it is not known whether the row was written.
+
+[summary="kuduClient component option for a KuduClient bean with timeouts or several masters",summary-hash=ae05a9c7]
+== A Client of Your Own
+
+Each endpoint makes a client for its address. For several masters, or other times to wait, make a `KuduClient` yourself. When the registry has one, Camel uses it for all endpoints, and the address in the URI does not matter any more.
+
+[summary="kudu:host:port/tableName with options; the tables of component and endpoint options and headers",summary-hash=206c800c]
+== URI format
+
+----
+kudu:host:port/tableName[?options]
+----
+
+include::partial$component-options-links.adoc[]
 
 // component options: START
 include::partial$component-configure-options.adoc[]
