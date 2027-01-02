@@ -157,10 +157,13 @@ public class ExpressionBuilder {
             @Override
             public Object evaluate(Exchange exchange) {
                 String key = headerName.evaluate(exchange, String.class);
-                Object answer = exchange.getIn().getHeader(key);
-                if (answer == null) {
-                    // fall back on a property
-                    answer = exchange.getProperty(key);
+                Object answer = null;
+                if (key != null) {
+                    answer = exchange.getIn().getHeader(key);
+                    if (answer == null) {
+                        // fall back on a property
+                        answer = exchange.getProperty(key);
+                    }
                 }
                 if (mandatory && answer == null) {
                     throw RuntimeCamelException.wrapRuntimeCamelException(new NoSuchHeaderException(exchange, key, null));
@@ -267,6 +270,9 @@ public class ExpressionBuilder {
     }
 
     private static Object headerAs(Exchange exchange, String name, Class<?> type) {
+        if (name == null) {
+            return null;
+        }
         Object header = exchange.getIn().getHeader(name, type);
         if (header == null) {
             // fall back on a property
@@ -318,7 +324,7 @@ public class ExpressionBuilder {
             @Override
             public Object evaluate(Exchange exchange) {
                 String key = variableName.evaluate(exchange, String.class);
-                Object answer = ExchangeHelper.getVariable(exchange, key);
+                Object answer = key != null ? ExchangeHelper.getVariable(exchange, key) : null;
                 if (mandatory && answer == null) {
                     throw RuntimeCamelException.wrapRuntimeCamelException(new NoSuchVariableException(exchange, key));
                 }
@@ -418,6 +424,9 @@ public class ExpressionBuilder {
     }
 
     private static Object variableAs(Exchange exchange, String name, Class<?> type) {
+        if (name == null) {
+            return null;
+        }
         Object value = ExchangeHelper.getVariable(exchange, name);
         if (value != null) {
             value = exchange.getContext().getTypeConverter().convertTo(type, value);
@@ -805,7 +814,7 @@ public class ExpressionBuilder {
             @Override
             public Object evaluate(Exchange exchange) {
                 String key = propertyName.evaluate(exchange, String.class);
-                Object answer = exchange.getProperty(key);
+                Object answer = key != null ? exchange.getProperty(key) : null;
                 if (mandatory && answer == null) {
                     throw RuntimeCamelException.wrapRuntimeCamelException(new NoSuchPropertyException(exchange, key));
                 }

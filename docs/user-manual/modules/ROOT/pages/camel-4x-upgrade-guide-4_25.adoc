@@ -833,6 +833,15 @@ These are new, and were refused before:
 The words are operators only in a predicate. In the name of a function, such as `${header.foo and bar}`, they are text,
 as before. `not in` is no longer deprecated.
 
+=== camel-core - simple language: a name that is null gives null
+
+[.upgrade-impact-behavior]#Behavior change#
+
+A header, variable or exchange property whose name comes from a function that gives `null`, such as
+`${header.\{body}}` with a null body or `${header[${header.unknown}]}`, now gives `null`. Before, it failed the
+exchange with a `NullPointerException`, so a route that relied on that failure, for example in `onException`, now
+continues with `null`.
+
 === camel-core - simple language: a name in brackets can be followed by a key
 
 [.upgrade-impact-breaking]#Breaking#
