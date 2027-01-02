@@ -63,6 +63,13 @@
             <groupId>org.smooks.cartridges.edi</groupId>
             <artifactId>smooks-edi-cartridge</artifactId>
         </dependency>
+        <!-- the version of Camel, as daffodil-schematron brings an older one that camel-saxon and camel-xslt-saxon do not
+             work with -->
+        <dependency>
+            <groupId>net.sf.saxon</groupId>
+            <artifactId>Saxon-HE</artifactId>
+            <version>${saxon-version}</version>
+        </dependency>
         <dependency>
             <groupId>org.smooks</groupId>
             <artifactId>smooks-test-kit</artifactId>

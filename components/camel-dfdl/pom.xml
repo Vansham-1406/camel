@@ -54,6 +54,13 @@
             <artifactId>daffodil-schematron_2.12</artifactId>
             <version>${daffodil-version}</version>
         </dependency>
+        <!-- the version of Camel, as daffodil-schematron brings an older one that camel-saxon and camel-xslt-saxon do not
+             work with -->
+        <dependency>
+            <groupId>net.sf.saxon</groupId>
+            <artifactId>Saxon-HE</artifactId>
+            <version>${saxon-version}</version>
+        </dependency>
 
         <dependency>
             <groupId>org.apache.camel</groupId>
