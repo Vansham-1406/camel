@@ -32,12 +32,9 @@ import org.apache.camel.spi.UriParam;
 import org.apache.camel.spi.UriPath;
 import org.apache.camel.support.ProcessorEndpoint;
 import org.apache.daffodil.japi.DataProcessor;
-import org.apache.daffodil.japi.ParseResult;
 import org.apache.daffodil.japi.ProcessorFactory;
 import org.apache.daffodil.japi.UnparseResult;
 import org.apache.daffodil.japi.infoset.W3CDOMInfosetInputter;
-import org.apache.daffodil.japi.infoset.W3CDOMInfosetOutputter;
-import org.apache.daffodil.japi.io.InputSourceDataInputStream;
 
 /**
  * Transform fixed format data, such as EDI messages, to and from XML with a DFDL (Data Format Description Language)
@@ -75,7 +72,9 @@ public class DfdlEndpoint extends ProcessorEndpoint {
                             + " the DFDL schema describes and sets the body to the XML infoset as a DOM Document. UNPARSE"
                             + " reads the body as the XML infoset, converted to a DOM Document, and sets the body to the"
                             + " data as a ByteArrayOutputStream. A diagnostic error fails the exchange with a"
-                            + " DfdlParseException or DfdlUnparseException that holds the Daffodil diagnostics.")
+                            + " DfdlParseException or DfdlUnparseException that holds the Daffodil diagnostics. PARSE"
+                            + " also fails when data is left over after the part that fits the schema, except for line"
+                            + " breaks at the end.")
     private ParseDirection parseDirection;
 
     @UriParam(description = "The name of the global element of the DFDL schema to use as the root of the infoset. When"
@@ -118,14 +117,7 @@ public class DfdlEndpoint extends ProcessorEndpoint {
             exchange.getMessage().setBody(bos);
         } else {
             byte[] binary = exchange.getIn().getMandatoryBody(byte[].class);
-            var inputStream = new InputSourceDataInputStream(binary);
-            var outputter = new W3CDOMInfosetOutputter();
-            ParseResult result = this.daffodilProcessor.parse(inputStream, outputter);
-            if (result.isError()) {
-                exchange.setException(new DfdlParseException(result));
-                return;
-            }
-            exchange.getMessage().setBody(outputter.getResult());
+            exchange.getMessage().setBody(DfdlHelper.parse(this.daffodilProcessor, binary));
         }
     }
 
@@ -137,7 +129,8 @@ public class DfdlEndpoint extends ProcessorEndpoint {
      * Whether to parse or unparse the message body. PARSE reads the body as bytes of the data the DFDL schema describes
      * and sets the body to the XML infoset as a DOM Document. UNPARSE reads the body as the XML infoset, converted to a
      * DOM Document, and sets the body to the data as a ByteArrayOutputStream. A diagnostic error fails the exchange
-     * with a DfdlParseException or DfdlUnparseException that holds the Daffodil diagnostics.
+     * with a DfdlParseException or DfdlUnparseException that holds the Daffodil diagnostics. PARSE also fails when data
+     * is left over after the part that fits the schema, except for line breaks at the end.
      */
     public void setParseDirection(ParseDirection direction) {
         this.parseDirection = direction;

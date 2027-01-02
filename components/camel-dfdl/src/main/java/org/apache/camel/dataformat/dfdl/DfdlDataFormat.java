@@ -26,7 +26,6 @@ import org.apache.camel.CamelContext;
 import org.apache.camel.CamelContextAware;
 import org.apache.camel.Exchange;
 import org.apache.camel.component.dfdl.DfdlHelper;
-import org.apache.camel.component.dfdl.DfdlParseException;
 import org.apache.camel.component.dfdl.DfdlUnparseException;
 import org.apache.camel.spi.BodyType;
 import org.apache.camel.spi.BodyType.Carrier;
@@ -35,12 +34,9 @@ import org.apache.camel.spi.DataFormat;
 import org.apache.camel.spi.annotations.Dataformat;
 import org.apache.camel.support.service.ServiceSupport;
 import org.apache.daffodil.japi.DataProcessor;
-import org.apache.daffodil.japi.ParseResult;
 import org.apache.daffodil.japi.ProcessorFactory;
 import org.apache.daffodil.japi.UnparseResult;
 import org.apache.daffodil.japi.infoset.W3CDOMInfosetInputter;
-import org.apache.daffodil.japi.infoset.W3CDOMInfosetOutputter;
-import org.apache.daffodil.japi.io.InputSourceDataInputStream;
 
 @Dataformat("dfdl")
 @BodyTypes(marshalIn = @BodyType(value = { Carrier.TEXT, Carrier.BYTES, Carrier.STREAM, Carrier.FILE, Carrier.POJO },
@@ -73,13 +69,7 @@ public class DfdlDataFormat extends ServiceSupport implements DataFormat, CamelC
 
     @Override
     public Object unmarshal(Exchange exchange, InputStream stream) throws Exception {
-        var inputStream = new InputSourceDataInputStream(stream);
-        var outputter = new W3CDOMInfosetOutputter();
-        ParseResult result = this.daffodilProcessor.parse(inputStream, outputter);
-        if (result.isError()) {
-            throw new DfdlParseException(result);
-        }
-        return outputter.getResult();
+        return DfdlHelper.parse(this.daffodilProcessor, stream.readAllBytes());
     }
 
     @Override

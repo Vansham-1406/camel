@@ -3865,6 +3865,18 @@ schema history is saved to, such as `data/history-file-1.dat`. To keep the Kafka
 `schemaHistoryInternal=io.debezium.storage.kafka.history.KafkaSchemaHistory` explicitly, with its
 `+additionalProperties.schema.history.internal.kafka.*+` settings as before.
 
+=== camel-dfdl - data that is left over after the parse fails the exchange
+
+[.upgrade-impact-behavior]#Behavior change#
+
+When a record does not fit a repeated element of the schema, Apache Daffodil stops before it and reports no error. Camel
+then lost that record and all data after it, and the route went on. Now the `dfdl` component with `parseDirection=PARSE`
+and `unmarshal` of the `dfdl` data format fail with a `DfdlParseException`, and its message has the byte where the parser
+stopped.
+
+A message with extra bytes at the end, which the schema does not describe, fails now too. Add these bytes to the schema,
+or remove them before the parse. Line breaks at the end (`CR` and `LF`), and the last bits of a byte, do not fail it.
+
 === camel-direct, camel-kamelet - a producer waiting for a consumer stops waiting on a forced shutdown
 
 [.upgrade-impact-behavior]#Behavior change#

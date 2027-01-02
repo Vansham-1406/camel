@@ -21,13 +21,19 @@ import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URI;
 
+import org.w3c.dom.Document;
+
 import org.apache.camel.CamelContext;
 import org.apache.camel.spi.Resource;
 import org.apache.camel.support.ResourceHelper;
 import org.apache.camel.util.ObjectHelper;
 import org.apache.daffodil.japi.Daffodil;
+import org.apache.daffodil.japi.DataProcessor;
 import org.apache.daffodil.japi.Diagnostic;
+import org.apache.daffodil.japi.ParseResult;
 import org.apache.daffodil.japi.ProcessorFactory;
+import org.apache.daffodil.japi.infoset.W3CDOMInfosetOutputter;
+import org.apache.daffodil.japi.io.InputSourceDataInputStream;
 
 /**
  * Compiles a DFDL schema with Apache Daffodil, for the dfdl component and the dfdl data format.
@@ -75,6 +81,46 @@ public final class DfdlHelper {
             throw new IOException(buf.toString());
         }
         return processorFactory;
+    }
+
+    /**
+     * Parses the data to the XML infoset.
+     *
+     * @param  processor          the processor of the schema
+     * @param  data               the data, all of it
+     * @return                    the infoset
+     * @throws DfdlParseException if the data does not fit the schema, or if data is left over after the part that fits
+     */
+    public static Document parse(DataProcessor processor, byte[] data) throws DfdlParseException {
+        W3CDOMInfosetOutputter outputter = new W3CDOMInfosetOutputter();
+        ParseResult result = processor.parse(new InputSourceDataInputStream(data), outputter);
+        if (result.isError()) {
+            throw new DfdlParseException(result);
+        }
+        if (isDataLeftOver(result.location().bitPos1b() - 1, data)) {
+            // not an error for Daffodil: it stops at the first record that does not fit a repeated element
+            throw new DfdlParseException(
+                    "DFDL parse failed: Left over data: the parser stopped at byte " + result.location().bytePos1b() + " of "
+                                         + data.length + ", as the data from there on does not fit the schema",
+                    result);
+        }
+        return outputter.getResult();
+    }
+
+    /**
+     * Whether the parser has left data that matters. The last bits of a byte do not, as a message is sent in whole
+     * bytes, and neither do line breaks at the end, as many text files end with one that their schema does not
+     * describe.
+     */
+    private static boolean isDataLeftOver(long parsedBits, byte[] data) {
+        long start = (parsedBits + 7) / 8;
+        for (long i = start; i < data.length; i++) {
+            byte b = data[(int) i];
+            if (b != '\r' && b != '\n') {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static URI schemaURI(Resource schemaResource, String schemaUri) throws IOException {

@@ -31,6 +31,11 @@ public class DfdlParseException extends Exception {
         this.result = result;
     }
 
+    public DfdlParseException(String message, ParseResult result) {
+        super(message);
+        this.result = result;
+    }
+
     public ParseResult getParseResult() {
         return this.result;
     }

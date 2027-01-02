@@ -52,7 +52,8 @@ public interface DfdlEndpointBuilderFactory {
          * infoset, converted to a DOM Document, and sets the body to the data
          * as a ByteArrayOutputStream. A diagnostic error fails the exchange
          * with a DfdlParseException or DfdlUnparseException that holds the
-         * Daffodil diagnostics.
+         * Daffodil diagnostics. PARSE also fails when data is left over after
+         * the part that fits the schema, except for line breaks at the end.
          * 
          * The option is a:
          * <code>org.apache.camel.component.dfdl.ParseDirection</code> type.
@@ -74,7 +75,8 @@ public interface DfdlEndpointBuilderFactory {
          * infoset, converted to a DOM Document, and sets the body to the data
          * as a ByteArrayOutputStream. A diagnostic error fails the exchange
          * with a DfdlParseException or DfdlUnparseException that holds the
-         * Daffodil diagnostics.
+         * Daffodil diagnostics. PARSE also fails when data is left over after
+         * the part that fits the schema, except for line breaks at the end.
          * 
          * The option will be converted to a
          * <code>org.apache.camel.component.dfdl.ParseDirection</code> type.
