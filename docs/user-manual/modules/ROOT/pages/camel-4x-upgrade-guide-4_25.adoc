@@ -3907,6 +3907,18 @@ all the endpoints of the name that have a consumer.
 The class `org.apache.camel.component.dns.DnsConfiguration` is removed. The endpoint never used it, so its `proto` and
 `domain` options were never options of the `dns` endpoint.
 
+=== camel-docker - list parameters in the endpoint URI are used
+
+[.upgrade-impact-behavior]#Behavior change#
+
+The parameters of an operation that hold a list had no effect in the endpoint URI, and only worked as a header: `binds`,
+`capAdd`, `capDrop`, `cmd`, `dns`, `entryPoint`, `env`, `exposedPorts`, `portSpecs`, `volumes` and `volumesFrom`. They
+are now used, with a semicolon between the elements, such as `env=A=1;B=2`, and an element that is not valid fails the
+exchange. Remove such a parameter from the URI if the container must be created as before. A header still wins.
+
+The headers of `binds`, `capAdd`, `capDrop`, `exposedPorts`, `volumes` and `volumesFrom` also accept such a text now.
+Before, a text in them had no effect.
+
 === camel-docker - secure needs a complete certPath, and tlsVerify enables TLS
 
 [.upgrade-impact-breaking]#Breaking#

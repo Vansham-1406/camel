@@ -533,7 +533,7 @@ public class DockerProducer extends DefaultProducer {
             commitCmd.withAttachStdout(attachStdOut);
         }
 
-        String[] cmds = DockerHelper.parseDelimitedStringHeader(DockerConstants.DOCKER_CMD, message);
+        String[] cmds = DockerHelper.parseDelimitedString(DockerConstants.DOCKER_CMD, configuration, message);
 
         if (cmds != null) {
             commitCmd.withCmd(cmds);
@@ -546,7 +546,7 @@ public class DockerProducer extends DefaultProducer {
             commitCmd.withDisableNetwork(disableNetwork);
         }
 
-        String[] envs = DockerHelper.parseDelimitedStringHeader(DockerConstants.DOCKER_ENV, message);
+        String[] envs = DockerHelper.parseDelimitedString(DockerConstants.DOCKER_ENV, configuration, message);
 
         if (envs != null) {
             commitCmd.withEnv(envs);
@@ -554,6 +554,12 @@ public class DockerProducer extends DefaultProducer {
 
         ExposedPorts exposedPorts
                 = DockerHelper.getProperty(DockerConstants.DOCKER_EXPOSED_PORTS, configuration, message, ExposedPorts.class);
+
+        if (exposedPorts == null) {
+            ExposedPort[] ports = DockerHelper.getArrayProperty(DockerConstants.DOCKER_EXPOSED_PORTS, configuration, message,
+                    ExposedPort.class, ExposedPort::parse);
+            exposedPorts = ports != null ? new ExposedPorts(ports) : null;
+        }
 
         if (exposedPorts != null) {
             commitCmd.withExposedPorts(exposedPorts);
@@ -596,7 +602,7 @@ public class DockerProducer extends DefaultProducer {
             commitCmd.withPause(pause);
         }
 
-        String[] portSpecs = DockerHelper.parseDelimitedStringHeader(DockerConstants.DOCKER_PORT_SPECS, message);
+        String[] portSpecs = DockerHelper.parseDelimitedString(DockerConstants.DOCKER_PORT_SPECS, configuration, message);
 
         if (portSpecs != null) {
             commitCmd.withPortSpecs(portSpecs);
@@ -633,6 +639,12 @@ public class DockerProducer extends DefaultProducer {
         }
 
         Volumes volumes = DockerHelper.getProperty(DockerConstants.DOCKER_VOLUMES, configuration, message, Volumes.class);
+
+        if (volumes == null) {
+            Volume[] elements = DockerHelper.getArrayProperty(DockerConstants.DOCKER_VOLUMES, configuration, message,
+                    Volume.class, Volume::new);
+            volumes = elements != null ? new Volumes(elements) : null;
+        }
 
         if (volumes != null) {
             commitCmd.withVolumes(volumes);
@@ -727,19 +739,21 @@ public class DockerProducer extends DefaultProducer {
             createContainerCmd.withAttachStdout(attachStdOut);
         }
 
-        Capability[] capAdd = DockerHelper.getArrayProperty(DockerConstants.DOCKER_CAP_ADD, message, Capability.class);
+        Capability[] capAdd = DockerHelper.getArrayProperty(DockerConstants.DOCKER_CAP_ADD, configuration, message,
+                Capability.class, Capability::valueOf);
 
         if (capAdd != null) {
             createContainerCmd.getHostConfig().withCapAdd(capAdd);
         }
 
-        Capability[] capDrop = DockerHelper.getArrayProperty(DockerConstants.DOCKER_CAP_DROP, message, Capability.class);
+        Capability[] capDrop = DockerHelper.getArrayProperty(DockerConstants.DOCKER_CAP_DROP, configuration, message,
+                Capability.class, Capability::valueOf);
 
         if (capDrop != null) {
             createContainerCmd.getHostConfig().withCapDrop(capDrop);
         }
 
-        String[] cmd = DockerHelper.parseDelimitedStringHeader(DockerConstants.DOCKER_CMD, message);
+        String[] cmd = DockerHelper.parseDelimitedString(DockerConstants.DOCKER_CMD, configuration, message);
 
         if (cmd != null) {
             createContainerCmd.withCmd(cmd);
@@ -758,7 +772,7 @@ public class DockerProducer extends DefaultProducer {
             createContainerCmd.withNetworkDisabled(disableNetwork);
         }
 
-        String[] dns = DockerHelper.parseDelimitedStringHeader(DockerConstants.DOCKER_DNS, message);
+        String[] dns = DockerHelper.parseDelimitedString(DockerConstants.DOCKER_DNS, configuration, message);
 
         if (dns != null) {
             createContainerCmd.getHostConfig().withDns(dns);
@@ -770,20 +784,22 @@ public class DockerProducer extends DefaultProducer {
             createContainerCmd.withDomainName(domainName);
         }
 
-        String[] env = DockerHelper.parseDelimitedStringHeader(DockerConstants.DOCKER_ENV, message);
+        String[] env = DockerHelper.parseDelimitedString(DockerConstants.DOCKER_ENV, configuration, message);
 
         if (env != null) {
             createContainerCmd.withEnv(env);
         }
 
-        String[] entrypoint = DockerHelper.getArrayProperty(DockerConstants.DOCKER_ENTRYPOINT, message, String.class);
+        String[] entrypoint = DockerHelper.getArrayProperty(DockerConstants.DOCKER_ENTRYPOINT, configuration, message,
+                String.class, text -> text);
 
         if (entrypoint != null) {
             createContainerCmd.withEntrypoint(entrypoint);
         }
 
         ExposedPort[] exposedPorts
-                = DockerHelper.getArrayProperty(DockerConstants.DOCKER_EXPOSED_PORTS, message, ExposedPort.class);
+                = DockerHelper.getArrayProperty(DockerConstants.DOCKER_EXPOSED_PORTS, configuration, message, ExposedPort.class,
+                        ExposedPort::parse);
 
         if (exposedPorts != null) {
             createContainerCmd.withExposedPorts(exposedPorts);
@@ -813,7 +829,7 @@ public class DockerProducer extends DefaultProducer {
             createContainerCmd.withName(name);
         }
 
-        String[] portSpecs = DockerHelper.parseDelimitedStringHeader(DockerConstants.DOCKER_PORT_SPECS, message);
+        String[] portSpecs = DockerHelper.parseDelimitedString(DockerConstants.DOCKER_PORT_SPECS, configuration, message);
 
         if (portSpecs != null) {
             createContainerCmd.withPortSpecs(portSpecs);
@@ -843,20 +859,23 @@ public class DockerProducer extends DefaultProducer {
             createContainerCmd.withUser(user);
         }
 
-        Volume[] volume = DockerHelper.getArrayProperty(DockerConstants.DOCKER_VOLUMES, message, Volume.class);
+        Volume[] volume = DockerHelper.getArrayProperty(DockerConstants.DOCKER_VOLUMES, configuration, message, Volume.class,
+                Volume::new);
 
         if (volume != null) {
             createContainerCmd.withVolumes(volume);
         }
 
-        Bind[] binds = DockerHelper.getArrayProperty(DockerConstants.DOCKER_BINDS, message, Bind.class);
+        Bind[] binds
+                = DockerHelper.getArrayProperty(DockerConstants.DOCKER_BINDS, configuration, message, Bind.class, Bind::parse);
 
         if (binds != null) {
             createContainerCmd.getHostConfig().withBinds(binds);
         }
 
         VolumesFrom[] volumesFrom
-                = DockerHelper.getArrayProperty(DockerConstants.DOCKER_VOLUMES_FROM, message, VolumesFrom.class);
+                = DockerHelper.getArrayProperty(DockerConstants.DOCKER_VOLUMES_FROM, configuration, message, VolumesFrom.class,
+                        VolumesFrom::parse);
 
         if (volumesFrom != null) {
             createContainerCmd.getHostConfig().withVolumesFrom(volumesFrom);
@@ -1269,7 +1288,7 @@ public class DockerProducer extends DefaultProducer {
             execCreateCmd.withAttachStdout(attachStdOut);
         }
 
-        String[] cmd = DockerHelper.parseDelimitedStringHeader(DockerConstants.DOCKER_CMD, message);
+        String[] cmd = DockerHelper.parseDelimitedString(DockerConstants.DOCKER_CMD, configuration, message);
 
         if (cmd != null) {
             execCreateCmd.withCmd(cmd);

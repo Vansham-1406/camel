@@ -481,11 +481,12 @@ public final class DockerConstants {
     public static final String DOCKER_ENV = "CamelDockerEnv";
     /**
      * The ports that the container exposes: an ExposedPorts for containercommit, an ExposedPort or ExposedPort[] for
-     * containercreate
+     * containercreate, or for both a String with the ports separated by semicolons, such as 80/tcp;443/tcp
      */
     @Metadata(description = "The ports that the container exposes: an ExposedPorts for containercommit, an ExposedPort or"
-                            + " ExposedPort[] for containercreate",
-              javaType = "com.github.dockerjava.api.model.ExposedPorts or com.github.dockerjava.api.model.ExposedPort or com.github.dockerjava.api.model.ExposedPort[]")
+                            + " ExposedPort[] for containercreate, or for both a String with the ports separated by"
+                            + " semicolons, such as 80/tcp;443/tcp",
+              javaType = "com.github.dockerjava.api.model.ExposedPorts or com.github.dockerjava.api.model.ExposedPort or com.github.dockerjava.api.model.ExposedPort[] or String")
     public static final String DOCKER_EXPOSED_PORTS = "CamelDockerExposedPorts";
     /**
      * For containercommit and containercreate: the host name of the container
@@ -547,11 +548,12 @@ public final class DockerConstants {
               javaType = "String")
     public static final String DOCKER_USER = "CamelDockerUser";
     /**
-     * The volumes of the container: a Volumes for containercommit, a Volume or Volume[] for containercreate
+     * The volumes of the container: a Volumes for containercommit, a Volume or Volume[] for containercreate, or for
+     * both a String with the paths separated by semicolons
      */
     @Metadata(description = "The volumes of the container: a Volumes for containercommit, a Volume or Volume[] for"
-                            + " containercreate",
-              javaType = "com.github.dockerjava.api.model.Volumes or com.github.dockerjava.api.model.Volume or com.github.dockerjava.api.model.Volume[]")
+                            + " containercreate, or for both a String with the paths separated by semicolons",
+              javaType = "com.github.dockerjava.api.model.Volumes or com.github.dockerjava.api.model.Volume or com.github.dockerjava.api.model.Volume[] or String")
     public static final String DOCKER_VOLUMES = "CamelDockerVolumes";
     /**
      * For containercommit and containercreate: the working directory of the commands in the container
@@ -610,10 +612,12 @@ public final class DockerConstants {
     @Metadata(description = "For containercreate: whether to keep stdin open", javaType = "Boolean")
     public static final String DOCKER_STD_IN_OPEN = "CamelDockerStdInOpen";
     /**
-     * For containercreate: the containers whose volumes to mount, as a VolumesFrom or VolumesFrom[]
+     * For containercreate: the containers whose volumes to mount, as a VolumesFrom, a VolumesFrom[] or a String with
+     * the names separated by semicolons
      */
-    @Metadata(description = "For containercreate: the containers whose volumes to mount, as a VolumesFrom or VolumesFrom[]",
-              javaType = "com.github.dockerjava.api.model.VolumesFrom or com.github.dockerjava.api.model.VolumesFrom[]")
+    @Metadata(description = "For containercreate: the containers whose volumes to mount, as a VolumesFrom, a VolumesFrom[] or a"
+                            + " String with the names separated by semicolons",
+              javaType = "com.github.dockerjava.api.model.VolumesFrom or com.github.dockerjava.api.model.VolumesFrom[] or String")
     public static final String DOCKER_VOLUMES_FROM = "CamelDockerVolumesFrom";
     /**
      * For containercreate: the domain name of the container
@@ -621,26 +625,30 @@ public final class DockerConstants {
     @Metadata(description = "For containercreate: the domain name of the container", javaType = "String")
     public static final String DOCKER_DOMAIN_NAME = "CamelDockerDomainName";
     /**
-     * For containercreate: the bind mounts of the container, as a Bind or Bind[]
+     * For containercreate: the bind mounts of the container, as a Bind, a Bind[] or a String with the mounts separated
+     * by semicolons, such as /data:/opt/data:ro
      */
-    @Metadata(description = "For containercreate: the bind mounts of the container, as a Bind or Bind[]",
-              javaType = "com.github.dockerjava.api.model.Bind or com.github.dockerjava.api.model.Bind[]")
+    @Metadata(description = "For containercreate: the bind mounts of the container, as a Bind, a Bind[] or a String with the"
+                            + " mounts separated by semicolons, such as /data:/opt/data:ro",
+              javaType = "com.github.dockerjava.api.model.Bind or com.github.dockerjava.api.model.Bind[] or String")
     public static final String DOCKER_BINDS = "CamelDockerBinds";
 
     // Start Container
     /**
-     * For containercreate: the Linux capabilities to add to the container, as a Capability or Capability[]
+     * For containercreate: the Linux capabilities to add to the container, as a Capability, a Capability[] or a String
+     * with the names separated by semicolons, such as NET_ADMIN
      */
-    @Metadata(description = "For containercreate: the Linux capabilities to add to the container, as a Capability or"
-                            + " Capability[]",
-              javaType = "com.github.dockerjava.api.model.Capability or com.github.dockerjava.api.model.Capability[]")
+    @Metadata(description = "For containercreate: the Linux capabilities to add to the container, as a Capability, a"
+                            + " Capability[] or a String with the names separated by semicolons, such as NET_ADMIN",
+              javaType = "com.github.dockerjava.api.model.Capability or com.github.dockerjava.api.model.Capability[] or String")
     public static final String DOCKER_CAP_ADD = "CamelDockerCapAdd";
     /**
-     * For containercreate: the Linux capabilities to drop from the container, as a Capability or Capability[]
+     * For containercreate: the Linux capabilities to drop from the container, as a Capability, a Capability[] or a
+     * String with the names separated by semicolons, such as NET_ADMIN
      */
-    @Metadata(description = "For containercreate: the Linux capabilities to drop from the container, as a Capability or"
-                            + " Capability[]",
-              javaType = "com.github.dockerjava.api.model.Capability or com.github.dockerjava.api.model.Capability[]")
+    @Metadata(description = "For containercreate: the Linux capabilities to drop from the container, as a Capability, a"
+                            + " Capability[] or a String with the names separated by semicolons, such as NET_ADMIN",
+              javaType = "com.github.dockerjava.api.model.Capability or com.github.dockerjava.api.model.Capability[] or String")
     public static final String DOCKER_CAP_DROP = "CamelDockerCapDrop";
     public static final String DOCKER_DEVICES = "CamelDockeDevices";
     public static final String DOCKER_DNS_SEARCH = "CamelDockerDnsSearch";

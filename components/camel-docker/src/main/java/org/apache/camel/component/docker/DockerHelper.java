@@ -18,6 +18,7 @@ package org.apache.camel.component.docker;
 
 import java.lang.reflect.Array;
 import java.util.Locale;
+import java.util.function.Function;
 
 import org.apache.camel.CamelContext;
 import org.apache.camel.Message;
@@ -151,36 +152,52 @@ public final class DockerHelper {
 
     /**
      * Attempts to locate a given property which is an array by name within a URI parameter or the message header. A
-     * found value in a message header takes precedence over a URI parameter.
+     * found value in a message header takes precedence over a URI parameter. The value is an object or an array of the
+     * type, or a text with a semicolon between the elements.
      *
      * @param  name
+     * @param  configuration
      * @param  message
      * @param  clazz
-     * @return
+     * @param  parser                   creates an element from its text
+     * @return                          the elements, or <tt>null</tt> if there is no value
+     * @throws IllegalArgumentException if the text of an element is not valid
      */
     @SuppressWarnings("unchecked")
-    public static <T> T[] getArrayProperty(String name, Message message, Class<T> clazz) {
+    public static <T> T[] getArrayProperty(
+            String name, DockerConfiguration configuration, Message message, Class<T> clazz, Function<String, T> parser) {
 
-        if (message != null) {
-            Object header = message.getHeader(name);
+        Object value = message != null ? message.getHeader(name) : null;
 
-            if (header != null) {
-                if (header.getClass().isAssignableFrom(clazz)) {
+        if (clazz.isInstance(value)) {
+            T[] answer = (T[]) Array.newInstance(clazz, 1);
+            answer[0] = (T) value;
+            return answer;
+        }
 
-                    T[] headerArray = (T[]) Array.newInstance(clazz, 1);
-                    headerArray[0] = (T) header;
-                    return headerArray;
+        if (value == null) {
+            value = configuration.getParameters().get(transformFromHeaderName(name));
+        }
 
-                }
+        if (value instanceof String text) {
+            value = text.split(STRING_DELIMITER);
+        }
 
-                if (header.getClass().isArray()) {
-                    if (header.getClass().getComponentType().isAssignableFrom(clazz)
-                            || header.getClass().getDeclaringClass().isAssignableFrom(clazz)) {
-                        return (T[]) header;
-                    }
+        if (value instanceof Object[] && clazz.isAssignableFrom(value.getClass().getComponentType())) {
+            return (T[]) value;
+        }
+
+        if (value instanceof String[] texts) {
+            T[] answer = (T[]) Array.newInstance(clazz, texts.length);
+            for (int i = 0; i < texts.length; i++) {
+                try {
+                    answer[i] = parser.apply(texts[i].trim());
+                } catch (RuntimeException e) {
+                    throw new IllegalArgumentException(
+                            "Invalid value '" + texts[i] + "' of the Docker parameter " + transformFromHeaderName(name), e);
                 }
             }
-
+            return answer;
         }
 
         return null;
@@ -244,23 +261,29 @@ public final class DockerHelper {
     }
 
     /**
-     * @param  headerName name of the header
-     * @param  message    the Camel message
-     * @return
+     * Attempts to locate a list of texts within a URI parameter or the message header. A found value in a message
+     * header takes precedence over a URI parameter. The value is an array, or a text with a semicolon between the
+     * elements.
+     *
+     * @param  name
+     * @param  configuration
+     * @param  message
+     * @return               the elements, or <tt>null</tt> if there is no value
      */
-    public static String[] parseDelimitedStringHeader(String headerName, Message message) {
+    public static String[] parseDelimitedString(String name, DockerConfiguration configuration, Message message) {
 
-        Object header = message.getHeader(headerName);
+        Object value = message.getHeader(name);
 
-        if (header != null) {
+        if (value == null) {
+            value = configuration.getParameters().get(transformFromHeaderName(name));
+        }
 
-            if (header instanceof String) {
-                return ((String) header).split(STRING_DELIMITER);
-            }
+        if (value instanceof String text) {
+            return text.split(STRING_DELIMITER);
+        }
 
-            if (header instanceof String[]) {
-                return (String[]) header;
-            }
+        if (value instanceof String[] texts) {
+            return texts;
         }
 
         return null;

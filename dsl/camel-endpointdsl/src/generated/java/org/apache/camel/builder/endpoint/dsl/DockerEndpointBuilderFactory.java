@@ -2554,11 +2554,13 @@ public interface DockerEndpointBuilderFactory {
         }
         /**
          * The ports that the container exposes: an ExposedPorts for
-         * containercommit, an ExposedPort or ExposedPort[] for containercreate.
+         * containercommit, an ExposedPort or ExposedPort[] for containercreate,
+         * or for both a String with the ports separated by semicolons, such as
+         * 80/tcp;443/tcp.
          * 
          * The option is a: {@code com.github.dockerjava.api.model.ExposedPorts
          * or com.github.dockerjava.api.model.ExposedPort or
-         * com.github.dockerjava.api.model.ExposedPort[]} type.
+         * com.github.dockerjava.api.model.ExposedPort[] or String} type.
          * 
          * Group: common
          * 
@@ -2696,11 +2698,12 @@ public interface DockerEndpointBuilderFactory {
         }
         /**
          * The volumes of the container: a Volumes for containercommit, a Volume
-         * or Volume[] for containercreate.
+         * or Volume[] for containercreate, or for both a String with the paths
+         * separated by semicolons.
          * 
          * The option is a: {@code com.github.dockerjava.api.model.Volumes or
          * com.github.dockerjava.api.model.Volume or
-         * com.github.dockerjava.api.model.Volume[]} type.
+         * com.github.dockerjava.api.model.Volume[] or String} type.
          * 
          * Group: common
          * 
@@ -2818,10 +2821,11 @@ public interface DockerEndpointBuilderFactory {
         }
         /**
          * For containercreate: the containers whose volumes to mount, as a
-         * VolumesFrom or VolumesFrom[].
+         * VolumesFrom, a VolumesFrom[] or a String with the names separated by
+         * semicolons.
          * 
          * The option is a: {@code com.github.dockerjava.api.model.VolumesFrom
-         * or com.github.dockerjava.api.model.VolumesFrom[]} type.
+         * or com.github.dockerjava.api.model.VolumesFrom[] or String} type.
          * 
          * Group: common
          * 
@@ -2843,11 +2847,12 @@ public interface DockerEndpointBuilderFactory {
             return "CamelDockerDomainName";
         }
         /**
-         * For containercreate: the bind mounts of the container, as a Bind or
-         * Bind[].
+         * For containercreate: the bind mounts of the container, as a Bind, a
+         * Bind[] or a String with the mounts separated by semicolons, such as
+         * /data:/opt/data:ro.
          * 
          * The option is a: {@code com.github.dockerjava.api.model.Bind or
-         * com.github.dockerjava.api.model.Bind[]} type.
+         * com.github.dockerjava.api.model.Bind[] or String} type.
          * 
          * Group: common
          * 
@@ -2858,10 +2863,11 @@ public interface DockerEndpointBuilderFactory {
         }
         /**
          * For containercreate: the Linux capabilities to add to the container,
-         * as a Capability or Capability[].
+         * as a Capability, a Capability[] or a String with the names separated
+         * by semicolons, such as NET_ADMIN.
          * 
          * The option is a: {@code com.github.dockerjava.api.model.Capability or
-         * com.github.dockerjava.api.model.Capability[]} type.
+         * com.github.dockerjava.api.model.Capability[] or String} type.
          * 
          * Group: common
          * 
@@ -2872,10 +2878,11 @@ public interface DockerEndpointBuilderFactory {
         }
         /**
          * For containercreate: the Linux capabilities to drop from the
-         * container, as a Capability or Capability[].
+         * container, as a Capability, a Capability[] or a String with the names
+         * separated by semicolons, such as NET_ADMIN.
          * 
          * The option is a: {@code com.github.dockerjava.api.model.Capability or
-         * com.github.dockerjava.api.model.Capability[]} type.
+         * com.github.dockerjava.api.model.Capability[] or String} type.
          * 
          * Group: common
          * 
