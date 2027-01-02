@@ -3,7 +3,7 @@
 :shortname: aws-parameter-store
 :artifactid: camel-aws-parameter-store
 :description: Manage parameters using AWS Systems Manager (SSM) Parameter Store.
-:since: 4.17
+:since: 4.18
 :supportlevel: Stable
 :tabs-sync-option:
 :component-header: Only producer is supported

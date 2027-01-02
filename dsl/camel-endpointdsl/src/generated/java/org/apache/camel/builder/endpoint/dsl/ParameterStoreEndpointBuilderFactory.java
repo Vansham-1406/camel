@@ -590,7 +590,7 @@ public interface ParameterStoreEndpointBuilderFactory {
          * Manage parameters using AWS Systems Manager (SSM) Parameter Store.
          * 
          * Category: cloud,management
-         * Since: 4.17
+         * Since: 4.18
          * Maven coordinates: org.apache.camel:camel-aws-parameter-store
          * 
          * @return the dsl builder for the headers' name.
@@ -603,7 +603,7 @@ public interface ParameterStoreEndpointBuilderFactory {
          * Manage parameters using AWS Systems Manager (SSM) Parameter Store.
          * 
          * Category: cloud,management
-         * Since: 4.17
+         * Since: 4.18
          * Maven coordinates: org.apache.camel:camel-aws-parameter-store
          * 
          * Syntax: <code>aws-parameter-store:label</code>
@@ -623,7 +623,7 @@ public interface ParameterStoreEndpointBuilderFactory {
          * Manage parameters using AWS Systems Manager (SSM) Parameter Store.
          * 
          * Category: cloud,management
-         * Since: 4.17
+         * Since: 4.18
          * Maven coordinates: org.apache.camel:camel-aws-parameter-store
          * 
          * Syntax: <code>aws-parameter-store:label</code>

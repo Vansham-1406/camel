@@ -35,7 +35,7 @@ import software.amazon.awssdk.services.ssm.SsmClient;
 /**
  * Manage parameters using AWS Systems Manager (SSM) Parameter Store.
  */
-@UriEndpoint(firstVersion = "4.17.0", scheme = "aws-parameter-store", title = "AWS Parameter Store",
+@UriEndpoint(firstVersion = "4.18.0", scheme = "aws-parameter-store", title = "AWS Parameter Store",
              syntax = "aws-parameter-store:label", producerOnly = true, category = { Category.CLOUD, Category.MANAGEMENT },
              headersClass = ParameterStoreConstants.class)
 @BodyTypes(producerIn = @BodyType(value = Carrier.ANY,
