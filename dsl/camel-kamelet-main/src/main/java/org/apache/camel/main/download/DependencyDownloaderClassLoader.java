@@ -18,6 +18,7 @@ package org.apache.camel.main.download;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.JarURLConnection;
 import java.net.MalformedURLException;
 import java.net.URL;
@@ -45,6 +46,12 @@ public class DependencyDownloaderClassLoader extends URLClassLoader {
      */
     private static final List<String> OWN_PACKAGES = List.of("org.springframework.", "io.micrometer.");
     private static final List<String> OWN_DIRS = List.of("org/springframework/", "io/micrometer/");
+
+    /**
+     * The class that Netty loads its native libraries with. A native library only sees the classes of the class loader
+     * of this class.
+     */
+    private static final String NETTY_NATIVE_LIBRARY_UTIL = "io.netty.util.internal.NativeLibraryUtil";
 
     /**
      * The jars of the parent that were added to this class loader, which are not downloaded.
@@ -96,7 +103,37 @@ public class DependencyDownloaderClassLoader extends URLClassLoader {
                 }
             }
         }
+        if (NETTY_NATIVE_LIBRARY_UTIL.equals(name)) {
+            Class<?> answer = loadNettyNativeLibraryUtil();
+            if (answer != null) {
+                return answer;
+            }
+        }
         return super.loadClass(name, resolve);
+    }
+
+    /**
+     * The launcher has Netty, but not its native transports (epoll and kqueue), which are downloaded. This class loader
+     * has its own copy of the Netty class that loads the native library, as the library would otherwise belong to the
+     * parent, and does not find the classes of the transport. Netty has one such copy for each class loader when it can
+     * create it, and all other classes of Netty are loaded by the parent first, as usual.
+     */
+    private Class<?> loadNettyNativeLibraryUtil() {
+        synchronized (getClassLoadingLock(NETTY_NATIVE_LIBRARY_UTIL)) {
+            Class<?> answer = findLoadedClass(NETTY_NATIVE_LIBRARY_UTIL);
+            ClassLoader parent = getParent();
+            if (answer == null && parent != null) {
+                try (InputStream is = parent.getResourceAsStream(NETTY_NATIVE_LIBRARY_UTIL.replace('.', '/') + ".class")) {
+                    if (is != null) {
+                        byte[] code = is.readAllBytes();
+                        answer = defineClass(NETTY_NATIVE_LIBRARY_UTIL, code, 0, code.length);
+                    }
+                } catch (IOException e) {
+                    // the class is then loaded by the parent
+                }
+            }
+            return answer;
+        }
     }
 
     private Class<?> findClassOrNull(String name) {

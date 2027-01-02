@@ -157,6 +157,28 @@ class DependencyDownloaderClassLoaderTest {
         }
     }
 
+    @Test
+    void nettyLoadsNativeLibrariesForThisClassLoader() throws Exception {
+        // a native library belongs to the class loader of this class, and must see the downloaded transport
+        String util = "io.netty.util.internal.NativeLibraryUtil";
+        Path bundled = classesJar("netty-common-4.2.22.Final.jar", "io/netty/util/internal/", Map.of());
+        try (URLClassLoader launcher = new URLClassLoader(new URL[] { bundled.toUri().toURL() }, null);
+             DependencyDownloaderClassLoader cl = new DependencyDownloaderClassLoader(launcher)) {
+            Class<?> answer = Class.forName(util, false, cl);
+            assertSame(cl, answer.getClassLoader());
+            assertSame(answer, cl.loadClass(util));
+            // any other class of Netty is parent first
+            assertSame(launcher, cl.loadClass("io.netty.util.internal.PlatformDependent").getClassLoader());
+        }
+        // a launcher without Netty
+        try (URLClassLoader launcher = launcher();
+             DependencyDownloaderClassLoader cl = new DependencyDownloaderClassLoader(launcher)) {
+            assertThrows(ClassNotFoundException.class, () -> cl.loadClass(util));
+            cl.addFile(bundled.toFile());
+            assertSame(cl, cl.loadClass(util).getClassLoader());
+        }
+    }
+
     /** A jar with a Spring class that uses a class of the library, and a file with the version. */
     private Path springCore(String name, String version) throws Exception {
         return classesJar(name, "org/springframework/core/", Map.of("org/springframework/core/version.txt", version));
@@ -178,8 +200,13 @@ class DependencyDownloaderClassLoaderTest {
         Path provider = Files.writeString(src.resolve("ObservationAccessor.java"),
                 "package io.micrometer.observation;"
                                                                                    + " public class ObservationAccessor implements io.micrometer.context.Accessor { }");
+        Path util = Files.writeString(src.resolve("NativeLibraryUtil.java"),
+                "package io.netty.util.internal; public class NativeLibraryUtil { }");
+        Path platform = Files.writeString(src.resolve("PlatformDependent.java"),
+                "package io.netty.util.internal; public class PlatformDependent { }");
         assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", classes.toString(),
-                encoder.toString(), publisher.toString(), accessor.toString(), provider.toString()));
+                encoder.toString(), publisher.toString(), accessor.toString(), provider.toString(), util.toString(),
+                platform.toString()));
 
         Path jar = dir.resolve(name);
         try (OutputStream os = Files.newOutputStream(jar);
