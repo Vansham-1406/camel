@@ -165,7 +165,25 @@ public final class SimpleSyntaxHints {
 
     /** A value of the message written as an argument without the braces of a function. */
     private static final Pattern VALUE_ARGUMENT = Pattern.compile(
-            "(?:in\\.)?(?:(?:headers?|variables?|exchangeProperty)[.\\[].+|body(?:[.\\[].+)?)", Pattern.DOTALL);
+            "(?:in\\.)?(?:(?:headers?|variables?|exchangeProperty)[.\\[].+|body(?:[.\\[].+)?)|file:(?:"
+                                                                  + String.join("|", FILE_FUNCTIONS).replace(".", "\\.")
+                                                                  + ")",
+            Pattern.DOTALL);
+
+    /** As {@link #VALUE_ARGUMENT}, but only a name and the fields, keys and methods after it, and no other text. */
+    private static final Pattern VALUE_ONLY = Pattern.compile(
+            "(?:in\\.)?(?:headers?|variables?|exchangeProperty|body)(?:\\??\\.[\\w-]+(?:\\([^()]*\\))?|\\[[^\\[\\]]+])+|file:.+");
+
+    /** The functions whose first argument is the value they work on, and any other argument is not a value. */
+    private static final Set<String> VALUE_FUNCTIONS = Set.of("base64Decode", "base64Encode", "canonicalXml",
+            "capitalize", "compact", "convertTo", "filter", "forEach", "hash", "htmlClean", "htmlDecode", "htmlParse",
+            "isAlpha", "isAlphaNumeric", "isEmpty", "isNumeric", "isValidJson", "isValidXml", "kindOfType", "length",
+            "lowercase", "normalizeWhitespace", "pad", "pretty", "quote", "safeQuote", "size", "sort", "stripXmlComments",
+            "stripXmlDeclaration", "stripXmlNamespaces", "toJson", "toPrettyJson", "trim", "unquote", "uppercase", "val");
+
+    /** The functions where any argument can be a value. */
+    private static final Set<String> VALUES_FUNCTIONS = Set.of("concat", "contains", "distinct", "list", "listAdd",
+            "listRemove", "reverse", "shuffle", "substringAfter", "substringBefore", "substringBetween");
 
     private SimpleSyntaxHints() {
     }
@@ -383,12 +401,70 @@ public final class SimpleSyntaxHints {
 
     /**
      * What to write for a function that gives an empty or wrong value without an error, as it is not read the way it
-     * looks: a method call with ? and no dot, and the arguments of replace in the wrong order; null when it is fine
-     * (CAMEL-29192).
+     * looks: a method call with ? and no dot, the arguments of replace in the wrong order (CAMEL-29192), and a value
+     * without braces as the argument of a function (CAMEL-29198); null when it is fine.
      */
     public static String wrongValue(String function) {
         String hint = nullSafeWithoutDot(function);
-        return hint != null ? hint : replaceArguments(function);
+        if (hint == null) {
+            hint = replaceArguments(function);
+        }
+        return hint != null ? hint : valueWithoutBraces(function);
+    }
+
+    /**
+     * What to write for a function with a value of the message without braces as an argument, as in
+     * ${uppercase(header.x)}, or null when there is none. Simple takes such an argument as text, and gives HEADER.X
+     * without an error (CAMEL-29198). Only for the arguments that are values: not for a separator or the key of a map,
+     * and not for text in quotes. The word body is refused only where the function has one value: it can be a text in a
+     * list.
+     */
+    private static String valueWithoutBraces(String function) {
+        int start = function.indexOf('(') + 1;
+        if (start < 2 || !function.endsWith(")")) {
+            return null;
+        }
+        String name = function.substring(0, start - 1);
+        boolean[] top = topLevel(function);
+        for (int i = start; i < top.length; i++) {
+            if (top[i]) {
+                // more than one call, such as two of them with an operator between
+                return null;
+            }
+        }
+        String[] arguments = SimpleFunctionHelper.splitArgumentsAsWritten(function.substring(start, function.length() - 1));
+        boolean found = false;
+        for (int i = 0; i < arguments.length; i++) {
+            String argument = arguments[i].trim();
+            boolean one = VALUE_FUNCTIONS.contains(name) && i == 0;
+            if (VALUE_ARGUMENT.matcher(argument).matches()
+                    && (one && "body".equals(argument)
+                            || (one || isValue(name, i, arguments.length)) && VALUE_ONLY.matcher(argument).matches())) {
+                arguments[i] = arguments[i].replace(argument, "${" + argument + "}");
+                found = true;
+            }
+        }
+        return found
+                ? "a value in the arguments of a function is written with braces, and text in quotes: ${" + name + "("
+                  + String.join(",", arguments) + ")}"
+                : null;
+    }
+
+    /**
+     * Whether the argument at the index is a value, for a function that has other arguments before it, or many values.
+     */
+    private static boolean isValue(String name, int index, int count) {
+        return switch (name) {
+            case "escape", "unescape" -> index == 1;
+            case "iif" -> index > 0;
+            case "join" -> index == 2;
+            case "map" -> index % 2 == 1;
+            case "mapAdd" -> index != 1;
+            case "mapRemove", "throwException" -> index == 0;
+            case "setHeader", "setVariable" -> index > 0 && index == count - 1;
+            case "split" -> index == 0 && count > 1;
+            default -> VALUES_FUNCTIONS.contains(name);
+        };
     }
 
     /**

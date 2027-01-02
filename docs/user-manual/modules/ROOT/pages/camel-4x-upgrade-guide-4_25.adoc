@@ -907,6 +907,17 @@ same goes for variables and exchange properties, and after a method call, as in 
 * `+${replace(header.x,'a','b')}+` has the expression first, and gave `b`. The expression is the last argument, and has
 braces: `+${replace('a','b',${header.x})}+`.
 
+=== camel-core - simple language: a value without braces as the argument of a function fails
+
+[.upgrade-impact-breaking]#Breaking#
+
+A function takes an argument without braces as text. So `+${uppercase(header.x)}+` gave `HEADER.X`, and
+`+${isEmpty(header.x)}+` was always `false`, without an error. Such an expression now fails when it is created, with an
+error that says what to write. Write a value of the message with braces: `+${uppercase(${header.x})}+`.
+
+This goes for the body, a header, a variable, an exchange property and a `file:` function such as `file:name`. When you
+mean the text, write it in quotes: `+${uppercase('header.x')}+`. The keys of `map`, and the separators, are text as before.
+
 === camel-core - simple language: method calls on message values use the value unchanged
 
 [.upgrade-impact-behavior]#Behavior change#

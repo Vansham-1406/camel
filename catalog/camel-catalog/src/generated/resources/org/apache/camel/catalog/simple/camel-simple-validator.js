@@ -438,6 +438,10 @@ function splitArguments(text) {
   return answer;
 }
 
+// A value of the message written as an argument without the braces of a function, as SimpleSyntaxHints of the Java parser
+const VALUE_ARGUMENT = new RegExp('^(?:(?:in\\.)?(?:(?:headers?|variables?|exchangeProperty)[.[][\\s\\S]+|body(?:[.[][\\s\\S]+)?)'
+  + '|file:(?:name(?:\\.(?:noext|ext)(?:\\.single)?)?|ext|onlyname(?:\\.noext(?:\\.single)?)?|parent|path|absolute(?:\\.path)?'
+  + '|length|size|modified))$');
 // The expression of ${replace(from,to,exp)} is the last argument, and has braces: with another order, or without the
 // braces, the text of the last argument is the result, so Camel refuses it (CAMEL-29192). The message, or null.
 function replaceHint(content) {
@@ -445,17 +449,61 @@ function replaceHint(content) {
   // more than one call, such as two of them with an operator between, has characters outside the parentheses
   const args = call && !topLevel(content).slice('replace('.length).includes(true) ? splitArguments(call[1]) : [];
   if (args.length !== 3 || !args[0] || !args[2] || args[2].includes('${')) return null;
-  const value = /^(?:in\.)?(?:(?:headers?|variables?|exchangeProperty)[.[][\s\S]+|body(?:[.[][\s\S]+)?)$/;
   const to = args[1] || "''";
-  if (value.test(args[2])) {
+  if (VALUE_ARGUMENT.test(args[2])) {
     return 'the expression of replace(from,to,expression) is written with braces: '
       + `\${replace(${args[0]},${to},\${${args[2]}})}`;
   }
   const first = args[0].replace(/^(['"])([\s\S]*)\1$/, '$2');
   const braces = first.startsWith('${') && first.endsWith('}');
-  if ((!braces && !value.test(args[0])) || args[2].includes(first)) return null;
+  if ((!braces && !VALUE_ARGUMENT.test(args[0])) || args[2].includes(first)) return null;
   return 'the expression is the last argument of replace(from,to,expression): '
     + `\${replace(${to},${args[2]},${braces ? first : '${' + first + '}'})}`;
+}
+
+// The functions whose first argument is the value they work on, and those where any argument can be a value, as in
+// SimpleSyntaxHints of the Java parser
+const VALUE_FUNCTIONS = ['base64Decode', 'base64Encode', 'canonicalXml', 'capitalize', 'compact', 'convertTo', 'filter',
+  'forEach', 'hash', 'htmlClean', 'htmlDecode', 'htmlParse', 'isAlpha', 'isAlphaNumeric', 'isEmpty', 'isNumeric',
+  'isValidJson', 'isValidXml', 'kindOfType', 'length', 'lowercase', 'normalizeWhitespace', 'pad', 'pretty', 'quote',
+  'safeQuote', 'size', 'sort', 'stripXmlComments', 'stripXmlDeclaration', 'stripXmlNamespaces', 'toJson',
+  'toPrettyJson', 'trim', 'unquote', 'uppercase', 'val'];
+const VALUES_FUNCTIONS = ['concat', 'contains', 'distinct', 'list', 'listAdd', 'listRemove', 'reverse', 'shuffle',
+  'substringAfter', 'substringBefore', 'substringBetween'];
+const VALUE_ONLY = new RegExp('^(?:(?:in\\.)?(?:headers?|variables?|exchangeProperty|body)'
+  + '(?:\\??\\.[\\w-]+(?:\\([^()]*\\))?|\\[[^\\[\\]]+\\])+|file:.+)$');
+
+// Whether the argument at the index is a value, for a function that has other arguments before it, or many values
+function isValueArgument(name, index, count) {
+  switch (name) {
+    case 'escape': case 'unescape': return index === 1;
+    case 'iif': return index > 0;
+    case 'join': return index === 2;
+    case 'map': return index % 2 === 1;
+    case 'mapAdd': return index !== 1;
+    case 'mapRemove': case 'throwException': return index === 0;
+    case 'setHeader': case 'setVariable': return index > 0 && index === count - 1;
+    case 'split': return index === 0 && count > 1;
+    default: return VALUES_FUNCTIONS.includes(name);
+  }
+}
+
+// A value without braces as the argument of a function, as in ${uppercase(header.x)}, is taken as text, so Camel refuses
+// it (CAMEL-29198). The message, or null.
+function valueHint(content) {
+  const call = /^([^(]+)\(([\s\S]*)\)$/.exec(content);
+  if (!call || topLevel(content).slice(call[1].length + 1).includes(true)) return null;
+  const name = call[1];
+  let found = false;
+  const args = splitArguments(call[2]).map((arg, i, all) => {
+    const one = i === 0 && VALUE_FUNCTIONS.includes(name);
+    const value = VALUE_ARGUMENT.test(arg) && ((one && arg === 'body')
+      || ((one || isValueArgument(name, i, all.length)) && VALUE_ONLY.test(arg)));
+    found = found || value;
+    return value ? `\${${arg}}` : arg;
+  });
+  return found ? 'a value in the arguments of a function is written with braces, and text in quotes: '
+    + `\${${name}(${args.join(',')})}` : null;
 }
 
 const NUMBER = '(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[eE]\\d+)?[LlDdFf]?';
@@ -747,7 +795,7 @@ function validateFunction(content, blockStart, blockEnd, diagnostics) {
     diagnostics.push({ severity: 'error', message: arithmetic, start: blockStart, end: blockEnd });
   }
 
-  const written = nullSafeHint(content.trim()) || replaceHint(content.trim());
+  const written = nullSafeHint(content.trim()) || replaceHint(content.trim()) || valueHint(content.trim());
   if (written) {
     diagnostics.push({ severity: 'error', message: written, start: blockStart, end: blockEnd });
   }

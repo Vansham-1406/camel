@@ -19,6 +19,8 @@ package org.apache.camel.language.simple;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -842,5 +844,42 @@ public class SimpleSyntaxHintsTest extends ExchangeTestSupport {
         assertExpression(exchange, "simple", "${replace(body,text)}", "the text of employees.csv");
         assertExpression(exchange, "simple", "${replace(body,text,'a body')}", "a text");
         assertExpression(exchange, "simple", "${replace(body,text,${body})}", "the text of employees.csv");
+    }
+
+    /** CAMEL-29198: these took the argument as text, such as HEADER.X, and gave a wrong value without an error. */
+    @Test
+    public void testAValueWithoutBracesAsAnArgumentFails() {
+        assertThat(expressionError("${uppercase(header.x)}"))
+                .contains("a value in the arguments of a function is written with braces, and text in quotes");
+        assertThat(expressionError("${uppercase(header.x)}")).contains("${uppercase(${header.x})}");
+        assertThat(expressionError("${length(body)}")).contains("${length(${body})}");
+        assertThat(expressionError("${substringBefore(header.x,'.')}")).contains("${substringBefore(${header.x},'.')}");
+        assertThat(expressionError("${substringBefore(file:name,'.')}")).contains("${substringBefore(${file:name},'.')}");
+        assertThat(expressionError("${replace('.csv','',file:name)}")).contains("${replace('.csv','',${file:name})}");
+        assertThat(expressionError("${concat(header.a,'-',variable.b)}")).contains("${concat(${header.a},'-',${variable.b})}");
+        assertThat(expressionError("${map('a',header.x)}")).contains("${map('a',${header.x})}");
+        assertThat(expressionError("${iif(${body} > 5,header.x,'no')}")).contains("${iif(${body} > 5,${header.x},'no')}");
+        assertThat(expressionError("${size(body[lines])}")).contains("${size(${body[lines]})}");
+        assertThat(expressionError("${setHeader(y,header.x)}")).contains("${setHeader(y,${header.x})}");
+        assertThat(expressionError("${join(',','',header.ids)}")).contains("${join(',','',${header.ids})}");
+        assertThat(expressionError("${escape(xml,header.t)}")).contains("${escape(xml,${header.t})}");
+        assertThat(expressionError("${quote(${trim(header.x)})}")).contains("${trim(${header.x})}");
+        assertThat(expressionError("${isEmpty(exchangeProperty.p)}")).contains("${isEmpty(${exchangeProperty.p})}");
+        assertThat(predicateError("${length(body)} > 5")).contains("${length(${body})}");
+    }
+
+    @Test
+    public void testAnArgumentThatIsText() {
+        Exchange exchange = new DefaultExchange(context);
+        exchange.getIn().setHeader("x", "abc");
+        exchange.getIn().setBody("the body");
+        assertExpression(exchange, "simple", "${uppercase('header.x')}", "HEADER.X");
+        assertExpression(exchange, "simple", "${uppercase(${header.x})}", "ABC");
+        assertExpression(exchange, "simple", "${uppercase(headers of the table)}", "HEADERS OF THE TABLE");
+        // the keys of a map, a word in a list or to search for, and a separator
+        assertExpression(exchange, "simple", "${map(body,${header.x})}", new LinkedHashMap<>(Map.of("body", "abc")));
+        assertExpression(exchange, "simple", "${list(id,body)}", new ArrayList<>(List.of("id", "body")));
+        assertExpression(exchange, "simple", "${contains(${body},body)}", true);
+        assertExpression(exchange, "simple", "${concat(body,${header.x})}", "bodyabc");
     }
 }
