@@ -276,6 +276,12 @@ public class HibernateComponent extends DefaultComponent {
      * The entity classes that the component registers when it bootstraps the SessionFactory: the class names separated
      * by commas, or an array of classes.
      */
+    // the option is generated from the setter with an Object: with two setters, the generator would use any of them
+    /**
+     * The entity classes that the component registers when it bootstraps the SessionFactory: the class names separated
+     * by commas, or an array of classes.
+     */
+    @Metadata(skip = true)
     public void setEntityClasses(Class<?>[] entityClasses) {
         this.entityClasses = entityClasses;
     }
