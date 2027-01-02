@@ -81,7 +81,8 @@ import static org.apache.camel.dsl.jbang.core.commands.catalog.CatalogBaseComman
                            "  camel doc split",
                            "  camel doc kafka --example",
                            "  camel doc split --example",
-                           "  camel doc jsonpath --example --json" })
+                           "  camel doc jsonpath --example --json",
+                           "  camel doc simple --filter=replace" })
 public class CatalogDoc extends CamelCommand {
 
     @Argument(paramLabel = "name", required = true,
@@ -110,7 +111,9 @@ public class CatalogDoc extends CamelCommand {
             description = "Opens the online documentation form the Camel website in the web browser", defaultValue = "false")
     boolean openUrl;
 
-    @Option(name = "filter", description = "Filter option listed in tables by name, description, or group")
+    @Option(name = "filter",
+            description = "Filter option listed in tables by name, description, or group (for the simple language also the"
+                          + " functions and operators)")
     String filter;
 
     @Option(name = "header", hasValue = false, description = "Whether to display component message headers",
@@ -852,15 +855,79 @@ public class CatalogDoc extends CamelCommand {
             printer().printf("The %s language supports (total: %s) options, which are listed below.%n%n", lm.getName(),
                     total1);
         } else {
-            printer().printf("The %s language supports (total: %s match-filter: %s) options, which are listed below.%n%n",
-                    lm.getName(), total1, total2);
+            printer().printf("The %s language supports (total: %s match-filter: %s) options%s%n%n",
+                    lm.getName(), total1, total2, filtered.isEmpty() ? "." : ", which are listed below.");
         }
-        printer().println(optionTable(filtered));
-        printer().println("");
+        if (!filtered.isEmpty()) {
+            printer().println(optionTable(filtered));
+            printer().println("");
+        }
+        printFunctions(lm);
         printBodyTypes(lm.getBodyTypes());
 
         if (link != null) {
             printer().println(link);
+            printer().println("");
+        }
+    }
+
+    /**
+     * The functions and operators of a language that has them (simple), as the MCP tool camel_catalog_doc finds them:
+     * with a filter the matching ones with their arguments and examples, without one how many there are and how to
+     * search, as simple has more than 160 functions (CAMEL-29193).
+     */
+    private void printFunctions(LanguageModel lm) {
+        if (lm.getFunctions().isEmpty()) {
+            return;
+        }
+        JsonObject doc = CatalogDocs.catalogDoc(catalog, lm.getName(), null, "language", filter, "all", false, false, null);
+        int operators = lm.getOperators().size();
+        if (filter == null) {
+            printer().printf("The %s language has %s functions and %s operators. Find them with --filter by name, group or"
+                             + " word:%n%n",
+                    lm.getName(), lm.getFunctions().size(), operators);
+            printer().printf("    camel doc %s --filter=replace%n", lm.getName());
+            printer().printf("    camel doc %s --filter=string%n%n", lm.getName());
+            if (doc.get("functionGroups") instanceof JsonObject groups) {
+                printer().printf("The groups are: %s%n%n", String.join(", ", groups.keySet()));
+            }
+            return;
+        }
+        printFunctions(doc, "functions", lm.getFunctions().size(), lm.getName());
+        if (doc.get("functionsNote") != null) {
+            printer().printf("Note: %s%n%n", doc.getString("functionsNote"));
+        }
+        printFunctions(doc, "operators", operators, lm.getName());
+    }
+
+    private void printFunctions(JsonObject doc, String kind, int total, String language) {
+        if (!(doc.get(kind) instanceof JsonArray found)) {
+            return;
+        }
+        printer().printf("The %s language has (total: %s match-filter: %s) %s%s%n%n", language, total, found.size(), kind,
+                found.isEmpty() ? "." : ", which are listed below.");
+        for (Object o : found) {
+            JsonObject fn = (JsonObject) o;
+            String syntax = fn.getString("syntax") != null ? fn.getString("syntax") : fn.getString("name");
+            String type = fn.getString("javaType");
+            printer().printf("%s%s%s%n", syntax, type != null ? " : " + type : "",
+                    Boolean.TRUE.equals(fn.get("deprecated")) ? " (deprecated)" : "");
+            if (fn.getString("description") != null) {
+                printer().printf("    %s%n", fn.getString("description"));
+            }
+            if (fn.get("params") instanceof JsonArray params) {
+                for (Object p : params) {
+                    JsonObject param = (JsonObject) p;
+                    printer().printf("      %s%s: %s%n", param.getString("name"),
+                            Boolean.TRUE.equals(param.get("required")) ? "" : " (optional)",
+                            param.getStringOrDefault("description", ""));
+                }
+            }
+            if (fn.get("examples") instanceof JsonArray examples) {
+                for (Object example : examples) {
+                    printer().printf("    Example: %s%n", example);
+                }
+            }
             printer().println("");
         }
     }

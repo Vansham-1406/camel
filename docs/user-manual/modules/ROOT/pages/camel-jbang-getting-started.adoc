@@ -269,7 +269,7 @@ Other useful options are `--sort` (`name`, `support-level` or `description`), `-
 coordinates, and `--since-after`/`--since-before` to find what came with a Camel version, such as
 `camel catalog component --since-after=4.24`.
 
-[summary="camel doc for components, data formats, EIPs, Kamelets: dataformat: and eip: prefixes, --open-url, --url, --filter, --example YAML samples",summary-hash=b2617779]
+[summary="camel doc for components, data formats, EIPs, Kamelets: dataformat: and eip: prefixes, --open-url, --url, --filter, --example YAML samples",summary-hash=d0ae3897]
 === Documentation in the terminal
 
 `camel doc` shows the reference documentation of a component, data format, language, EIP or Kamelet: its
@@ -301,6 +301,13 @@ Filter the options by name, description, or group (producer, security, advanced,
 ----
 camel doc kafka --filter=security
 camel doc kafka --filter=timeout
+----
+
+The filter also finds the functions and operators of the Simple language, with their arguments and examples:
+
+[source,bash]
+----
+camel doc simple --filter=replace
 ----
 
 Print YAML samples to start a route from with `--example`. They are the YAML examples of the documentation of an

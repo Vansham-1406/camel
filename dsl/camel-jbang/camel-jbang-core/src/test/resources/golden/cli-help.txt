@@ -4151,7 +4151,8 @@ Options:
                             website in the web browser
                             Default: false
       --filter=<filter>     Filter option listed in tables by name, description,
-                            or group
+                            or group (for the simple language also the functions
+                            and operators)
       --header              Whether to display component message headers
                             Default: false
       --example             Prints validated YAML samples from the documentation
@@ -4178,6 +4179,7 @@ Examples:
   camel doc kafka --example
   camel doc split --example
   camel doc jsonpath --example --json
+  camel doc simple --filter=replace
 
 == camel doctor --help
 Checks the environment and reports potential issues

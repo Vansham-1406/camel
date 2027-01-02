@@ -385,6 +385,43 @@ class CatalogDocTest extends CamelCommandBaseTestSupport {
     }
 
     @Test
+    public void shouldTellHowToFindTheSimpleFunctions() throws Exception {
+        // CAMEL-29193: simple has more than 160 functions, so they are not listed without a filter
+        CatalogDoc command = createCommand("simple", false);
+        Assertions.assertEquals(0, command.doCall());
+        String output = printer.getOutput();
+        Assertions.assertTrue(output.contains("functions and "), output);
+        Assertions.assertTrue(output.contains("camel doc simple --filter=replace"), output);
+        Assertions.assertTrue(output.contains("The groups are: "), output);
+        Assertions.assertFalse(output.contains("replace(from,to,exp)"), output);
+    }
+
+    @Test
+    public void shouldFilterTheSimpleFunctions() throws Exception {
+        CatalogDoc command = createCommand("simple", false);
+        command.filter = "replace";
+        Assertions.assertEquals(0, command.doCall());
+        String output = printer.getOutput();
+        Assertions.assertTrue(output.contains("replace(from,to,exp) : String"), output);
+        Assertions.assertTrue(output.contains("exp (optional): "), output);
+        Assertions.assertTrue(output.contains("Example: ${replace('-','_','hello-world')} -> hello_world"), output);
+        Assertions.assertFalse(output.contains("substringBefore("), output);
+
+        // a file function is in the file language, which simple includes
+        printer = new StringPrinter();
+        command = createCommand("simple", false);
+        command.filter = "file:name.noext";
+        Assertions.assertEquals(0, command.doCall());
+        Assertions.assertTrue(printer.getOutput().contains("file:name.noext"), printer.getOutput());
+
+        printer = new StringPrinter();
+        command = createCommand("simple", false);
+        command.filter = "startsWith";
+        Assertions.assertEquals(0, command.doCall());
+        Assertions.assertTrue(printer.getOutput().contains("operators, which are listed below"), printer.getOutput());
+    }
+
+    @Test
     public void shouldFilterTheOptions() throws Exception {
         CatalogDoc command = createCommand("timer", false);
         command.filter = "delay";
