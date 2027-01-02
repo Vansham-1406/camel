@@ -27,12 +27,14 @@ import org.apache.camel.component.hazelcast.HazelcastOperation;
 
 public class HazelcastPNCounterProducer extends HazelcastDefaultProducer {
 
-    private final PNCounter pnCounter;
+    private final HazelcastInstance hazelcastInstance;
+    private final String cacheName;
 
     public HazelcastPNCounterProducer(HazelcastInstance hazelcastInstance, HazelcastDefaultEndpoint endpoint,
                                       String cacheName) {
         super(endpoint);
-        this.pnCounter = hazelcastInstance.getPNCounter(cacheName);
+        this.hazelcastInstance = hazelcastInstance;
+        this.cacheName = cacheName;
     }
 
     @Override
@@ -72,16 +74,24 @@ public class HazelcastPNCounterProducer extends HazelcastDefaultProducer {
         HazelcastComponentHelper.copyHeaders(exchange);
     }
 
+    /**
+     * The counter, looked up for each message: after the destroy operation, of this or another producer, the object
+     * that was in use fails, and Hazelcast gives a new one.
+     */
+    private PNCounter pnCounter() {
+        return hazelcastInstance.getPNCounter(cacheName);
+    }
+
     private void get(Exchange exchange) {
-        exchange.getMessage().setBody(this.pnCounter.get());
+        exchange.getMessage().setBody(pnCounter().get());
     }
 
     private void increment(Exchange exchange) {
-        exchange.getMessage().setBody(this.pnCounter.incrementAndGet());
+        exchange.getMessage().setBody(pnCounter().incrementAndGet());
     }
 
     private void decrement(Exchange exchange) {
-        exchange.getMessage().setBody(this.pnCounter.decrementAndGet());
+        exchange.getMessage().setBody(pnCounter().decrementAndGet());
     }
 
     private void getAndAdd(Exchange exchange) {
@@ -90,11 +100,11 @@ public class HazelcastPNCounterProducer extends HazelcastDefaultProducer {
             throw new IllegalArgumentException(
                     "The getAndAdd operation needs a numeric body: the number to add to the counter");
         }
-        exchange.getMessage().setBody(this.pnCounter.getAndAdd(delta));
+        exchange.getMessage().setBody(pnCounter().getAndAdd(delta));
     }
 
     private void destroy(Exchange exchange) {
-        this.pnCounter.destroy();
+        pnCounter().destroy();
     }
 
 }

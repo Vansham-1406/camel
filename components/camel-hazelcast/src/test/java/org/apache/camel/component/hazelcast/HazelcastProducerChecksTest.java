@@ -32,6 +32,8 @@ import com.hazelcast.core.Hazelcast;
 import com.hazelcast.core.HazelcastInstance;
 import org.apache.camel.CamelContext;
 import org.apache.camel.CamelExecutionException;
+import org.apache.camel.Exchange;
+import org.apache.camel.Producer;
 import org.apache.camel.test.junit6.CamelTestSupport;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -137,6 +139,92 @@ class HazelcastProducerChecksTest extends CamelTestSupport {
         IllegalArgumentException e = failure(() -> template.sendBodyAndHeader("hazelcast-list:get-without-index", null,
                 HazelcastConstants.OPERATION, HazelcastOperation.GET));
         assertTrue(e.getMessage().contains(HazelcastConstants.OBJECT_POS), e.getMessage());
+    }
+
+    @Test
+    void listIndexOfAnyNumberType() {
+        member.getList("index").addAll(List.of("a", "b"));
+
+        // a constant in XML and YAML gives a String
+        for (Object index : List.of(1, 1L, "1")) {
+            assertEquals("b", template.requestBodyAndHeaders("hazelcast-list:index", null, Map.of(
+                    HazelcastConstants.OPERATION, HazelcastOperation.GET, HazelcastConstants.OBJECT_POS, index)));
+        }
+    }
+
+    @Test
+    void listIndexThatIsNotAnIndexNamesTheHeader() {
+        IList<Object> list = member.getList("no-index");
+        list.add("a");
+
+        // 4294967296 is 0 when it is cut to an int
+        for (Object index : List.of("first", "", 4294967296L, "4294967296")) {
+            IllegalArgumentException e = failure(() -> template.sendBodyAndHeaders("hazelcast-list:no-index", null, Map.of(
+                    HazelcastConstants.OPERATION, HazelcastOperation.REMOVE_VALUE, HazelcastConstants.OBJECT_POS, index)));
+            assertTrue(e.getMessage().contains(HazelcastConstants.OBJECT_POS), e.getMessage());
+        }
+        assertEquals(1, list.size());
+    }
+
+    @Test
+    void mapGetAllWithKeysOfAnyType() {
+        member.getMap("keys").putAll(Map.of("a", 1, "b", 2, "c", 3, 4, "four"));
+
+        for (Object keys : List.of(Set.of("a", "b"), List.of("a", "b"), new String[] { "a", "b" }, "a,b", " a , b,")) {
+            assertEquals(Map.of("a", 1, "b", 2), getAll(keys), keys.toString());
+        }
+        assertEquals(Map.of("c", 3), getAll("c"));
+        // the keys keep their type
+        assertEquals(Map.of(4, "four"), getAll(List.of(4)));
+        assertEquals(Map.of(4, "four"), getAll(4));
+    }
+
+    private Object getAll(Object keys) {
+        return template.requestBodyAndHeaders("hazelcast-map:keys", null, Map.of(
+                HazelcastConstants.OPERATION, HazelcastOperation.GET_ALL, HazelcastConstants.OBJECT_ID, keys));
+    }
+
+    @Test
+    void mapGetAllWithoutKeysIsEmpty() {
+        member.getMap("no-keys").put("a", 1);
+
+        assertEquals(Map.of(), template.requestBodyAndHeader("hazelcast-map:no-keys", null,
+                HazelcastConstants.OPERATION, HazelcastOperation.GET_ALL));
+    }
+
+    @Test
+    void pnCounterStartsAgainAfterDestroy() throws Exception {
+        // two producers that stay started, as in two routes
+        Producer first = startedCounterProducer();
+        Producer second = startedCounterProducer();
+        assertEquals(1L, count(first, HazelcastOperation.INCREMENT));
+        assertEquals(2L, count(second, HazelcastOperation.INCREMENT));
+
+        count(first, HazelcastOperation.DESTROY);
+
+        assertEquals(0L, count(first, HazelcastOperation.GET));
+        assertEquals(1L, count(second, HazelcastOperation.INCREMENT));
+        assertEquals(1L, count(first, HazelcastOperation.GET));
+    }
+
+    private Producer startedCounterProducer() throws Exception {
+        Producer producer = context.getEndpoint("hazelcast-pncounter:destroyed").createProducer();
+        context.addService(producer);
+        return producer;
+    }
+
+    private static Object count(Producer producer, HazelcastOperation operation) throws Exception {
+        Exchange exchange = producer.getEndpoint().createExchange();
+        exchange.getMessage().setHeader(HazelcastConstants.OPERATION, operation);
+        producer.process(exchange);
+        return exchange.getMessage().getBody();
+    }
+
+    @Test
+    void unknownOperationNamesTheReplicatedMap() {
+        IllegalArgumentException e = failure(() -> template.sendBodyAndHeaders("hazelcast-replicatedmap:unknown", null,
+                Map.of(HazelcastConstants.OPERATION, HazelcastOperation.GET_ALL, HazelcastConstants.OBJECT_ID, "a")));
+        assertTrue(e.getMessage().contains("REPLICATED MAP"), e.getMessage());
     }
 
     @Test

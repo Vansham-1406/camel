@@ -23,7 +23,9 @@ import java.util.Map;
 import com.hazelcast.collection.IList;
 import com.hazelcast.core.HazelcastInstance;
 import org.apache.camel.Exchange;
+import org.apache.camel.NoTypeConversionAvailableException;
 import org.apache.camel.Producer;
+import org.apache.camel.TypeConversionException;
 import org.apache.camel.component.hazelcast.HazelcastComponentHelper;
 import org.apache.camel.component.hazelcast.HazelcastConstants;
 import org.apache.camel.component.hazelcast.HazelcastDefaultEndpoint;
@@ -51,10 +53,7 @@ public class HazelcastListProducer extends HazelcastDefaultProducer {
         Integer pos = null;
 
         if (headers.containsKey(HazelcastConstants.OBJECT_POS)) {
-            if (!(headers.get(HazelcastConstants.OBJECT_POS) instanceof Integer)) {
-                throw new IllegalArgumentException("OBJECT_POS Should be of type Integer");
-            }
-            pos = (Integer) headers.get(HazelcastConstants.OBJECT_POS);
+            pos = toIndex(exchange, headers.get(HazelcastConstants.OBJECT_POS));
         }
 
         final HazelcastOperation operation = lookupOperation(exchange);
@@ -105,6 +104,19 @@ public class HazelcastListProducer extends HazelcastDefaultProducer {
 
         // finally copy headers
         HazelcastComponentHelper.copyHeaders(exchange);
+    }
+
+    private static int toIndex(Exchange exchange, Object value) {
+        try {
+            // as a Long first, so that a number that is too large fails, and does not become another index
+            return Math.toIntExact(
+                    exchange.getContext().getTypeConverter().mandatoryConvertTo(Long.class, exchange, value));
+        } catch (NoTypeConversionAvailableException | TypeConversionException | ArithmeticException e) {
+            throw new IllegalArgumentException(
+                    "The " + HazelcastConstants.OBJECT_POS + " header must be the index of an item in the list, but was: "
+                                               + value,
+                    e);
+        }
     }
 
     private void add(Integer pos, Exchange exchange) {

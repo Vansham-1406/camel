@@ -699,7 +699,7 @@ public interface HazelcastListEndpointBuilderFactory {
         public static final HazelcastListHeaderNameBuilder INSTANCE = new HazelcastListHeaderNameBuilder();
 
         /**
-         * The index in the list, an Integer, for the add, get, setValue,
+         * The index in the list, a number, for the add, get, setValue,
          * removeValue and addAll operations. get and setValue need it. Without
          * it, add and addAll append to the end of the list, and removeValue
          * removes the first occurrence of the body.

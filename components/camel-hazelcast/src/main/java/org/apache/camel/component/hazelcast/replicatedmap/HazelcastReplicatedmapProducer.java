@@ -78,7 +78,8 @@ public class HazelcastReplicatedmapProducer extends HazelcastDefaultProducer {
 
             default:
                 throw new IllegalArgumentException(
-                        String.format("The value '%s' is not allowed for parameter '%s' on the MULTIMAP cache.", operation,
+                        String.format("The value '%s' is not allowed for parameter '%s' on the REPLICATED MAP cache.",
+                                operation,
                                 HazelcastConstants.OPERATION));
         }
 

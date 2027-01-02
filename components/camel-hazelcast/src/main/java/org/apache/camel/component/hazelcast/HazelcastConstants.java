@@ -54,22 +54,23 @@ public final class HazelcastConstants {
      * incoming header properties
      */
     /**
-     * The key of the entry: the producer of a map, multimap or replicated map uses it for the operations on a key (a
-     * Set of keys for the getAll operation of a map) and removes the header afterwards, and their consumers set it to
-     * the key of the entry of the event.
+     * The key of the entry: the producer of a map, multimap or replicated map uses it for the operations on a key (for
+     * the getAll operation of a map: the keys, as a Set, another collection, an array, or a text with a comma between
+     * the keys) and removes the header afterwards, and their consumers set it to the key of the entry of the event.
      */
     @Metadata(description = "The key of the entry: the producer of a map, multimap or replicated map uses it for the"
-                            + " operations on a key (a Set of keys for the getAll operation of a map) and removes the"
-                            + " header afterwards, and their consumers set it to the key of the entry of the event.",
+                            + " operations on a key (for the getAll operation of a map: the keys, as a Set, another"
+                            + " collection, an array, or a text with a comma between the keys) and removes the header"
+                            + " afterwards, and their consumers set it to the key of the entry of the event.",
               javaType = "String", applicableFor = { SCHEME_MULTIMAP, SCHEME_REPLICATED_MAP, SCHEME_MAP })
     public static final String OBJECT_ID = "CamelHazelcastObjectId";
     /**
-     * The index in the list, an Integer, for the add, get, setValue, removeValue and addAll operations. get and
-     * setValue need it. Without it, add and addAll append to the end of the list, and removeValue removes the first
-     * occurrence of the body.
+     * The index in the list, a number, for the add, get, setValue, removeValue and addAll operations. get and setValue
+     * need it. Without it, add and addAll append to the end of the list, and removeValue removes the first occurrence
+     * of the body.
      */
     @Metadata(label = "producer",
-              description = "The index in the list, an Integer, for the add, get, setValue, removeValue and addAll"
+              description = "The index in the list, a number, for the add, get, setValue, removeValue and addAll"
                             + " operations. get and setValue need it. Without it, add and addAll append to the end of the"
                             + " list, and removeValue removes the first occurrence of the body.",
               javaType = "Integer", applicableFor = SCHEME_LIST)

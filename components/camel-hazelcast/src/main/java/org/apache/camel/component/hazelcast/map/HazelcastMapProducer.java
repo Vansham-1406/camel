@@ -17,6 +17,7 @@
 package org.apache.camel.component.hazelcast.map;
 
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -208,7 +209,27 @@ public class HazelcastMapProducer extends HazelcastDefaultProducer {
      * GET All objects and give it back
      */
     private void getAll(Object oid, Exchange exchange) {
-        exchange.getMessage().setBody(this.cache.getAll((Set<Object>) oid));
+        exchange.getMessage().setBody(this.cache.getAll(toKeySet(oid)));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Set<Object> toKeySet(Object keys) {
+        if (keys == null || keys instanceof Set<?>) {
+            // without keys Hazelcast gives an empty map
+            return (Set<Object>) keys;
+        }
+        Set<Object> answer = new LinkedHashSet<>();
+        if (keys instanceof String text) {
+            for (String part : text.split(",")) {
+                String key = part.trim();
+                if (!key.isEmpty()) {
+                    answer.add(key);
+                }
+            }
+        } else {
+            org.apache.camel.support.ObjectHelper.createIterable(keys).forEach(answer::add);
+        }
+        return answer;
     }
 
     /**

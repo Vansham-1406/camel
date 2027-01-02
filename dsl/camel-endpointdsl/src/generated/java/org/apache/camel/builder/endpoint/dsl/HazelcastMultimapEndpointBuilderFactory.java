@@ -700,9 +700,10 @@ public interface HazelcastMultimapEndpointBuilderFactory {
 
         /**
          * The key of the entry: the producer of a map, multimap or replicated
-         * map uses it for the operations on a key (a Set of keys for the getAll
-         * operation of a map) and removes the header afterwards, and their
-         * consumers set it to the key of the entry of the event.
+         * map uses it for the operations on a key (for the getAll operation of
+         * a map: the keys, as a Set, another collection, an array, or a text
+         * with a comma between the keys) and removes the header afterwards, and
+         * their consumers set it to the key of the entry of the event.
          * 
          * The option is a: {@code String} type.
          * 
